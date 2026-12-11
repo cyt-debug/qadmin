@@ -5,6 +5,27 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>單鍵語音問答平台 — 老師與學校管理後台</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    // 防誤入保護：若網址帶有學生直連參數（direct=1 或 mode=student），立即自動跳轉至學生前台 index.html
+    (function redirectIfStudentLink() {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('direct') === '1' || params.get('mode') === 'student') {
+          if (/^https?:$/i.test(window.location.protocol)) {
+            const target = new URL(window.location.href);
+            target.pathname = target.pathname.endsWith('/')
+              ? target.pathname + 'index.html'
+              : target.pathname.replace(/\/[^/]*$/, '/index.html');
+            if (target.href !== window.location.href) {
+              window.location.replace(target.toString());
+            }
+          }
+        }
+      } catch (e) {
+        // 忽略受限預覽環境中的轉址錯誤
+      }
+    })();
+  </script>
   <style>
     body {
       font-family: -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
@@ -15,19 +36,88 @@
 </head>
 <body class="min-h-screen flex flex-col">
 
-  <!-- 頂部通知 Toast -->
+  <!-- 頂部通知 Toast（取代 alert） -->
   <div id="toast" class="fixed top-4 right-4 z-50 hidden max-w-md bg-yellow-400 text-black font-extrabold text-base px-5 py-3.5 rounded-2xl shadow-2xl border-2 border-white">
     <span id="toastMessage">通知</span>
   </div>
 
-  <!-- 自訂確認視窗 -->
+  <!-- 自訂確認視窗（取代 confirm） -->
   <div id="confirmModal" class="fixed inset-0 z-50 hidden bg-black/85 flex items-center justify-center p-4">
     <div class="bg-zinc-900 border-2 border-yellow-400 rounded-3xl max-w-md w-full p-6 space-y-5 shadow-2xl">
       <div id="confirmTitle" class="text-xl font-extrabold text-yellow-400">確認操作</div>
       <p id="confirmDesc" class="text-zinc-200 text-base leading-relaxed"></p>
       <div class="flex gap-3">
-        <button id="btnConfirmOk" type="button" class="flex-1 bg-red-600 hover:bg-red-500 text-white font-extrabold py-3 rounded-xl">確定</button>
-        <button id="btnConfirmCancel" type="button" class="flex-1 bg-zinc-700 hover:bg-zinc-600 text-white font-bold py-3 rounded-xl">取消</button>
+        <button id="btnConfirmOk" type="button" class="flex-1 bg-red-600 hover:bg-red-500 text-white font-extrabold py-3 rounded-xl transition">確定</button>
+        <button id="btnConfirmCancel" type="button" class="flex-1 bg-zinc-700 hover:bg-zinc-600 text-white font-bold py-3 rounded-xl transition">取消</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 家長練習直連網址產生器彈窗 ==================== -->
+  <div id="parentLinkModal" class="fixed inset-0 z-50 hidden bg-black/85 flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-zinc-900 border-2 border-sky-400 rounded-3xl max-w-xl w-full p-6 sm:p-7 space-y-5 shadow-2xl my-auto">
+      <div class="flex items-center justify-between border-b border-zinc-800 pb-3">
+        <div>
+          <h2 class="text-xl font-extrabold text-sky-300">🔗 產生學生／家長練習直連網址</h2>
+          <p class="text-xs text-zinc-400 mt-0.5">點開後將自動載入老師、題組與學生姓名，直接進入超大「開始測驗」畫面</p>
+        </div>
+        <button id="btnCloseParentModal" type="button" class="text-zinc-400 hover:text-white text-2xl font-bold px-2">✕</button>
+      </div>
+
+      <!-- 已鎖定的老師與題組摘要 -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-black/60 border border-zinc-800 rounded-2xl p-4 text-sm">
+        <div>
+          <span class="text-xs text-zinc-400 block">鎖定老師</span>
+          <span id="modalLockedTeacher" class="font-extrabold text-yellow-400 text-base">—</span>
+        </div>
+        <div>
+          <span class="text-xs text-zinc-400 block">鎖定練習題組</span>
+          <span id="modalLockedSet" class="font-extrabold text-white text-base">—</span>
+        </div>
+      </div>
+
+      <!-- 選擇或輸入學生姓名 -->
+      <div class="space-y-2.5">
+        <label for="inputDirectStudent" class="block text-sm font-extrabold text-yellow-400">
+          1. 選擇或輸入學生姓名（建議填寫，家長即可完全免設定直接開始）
+        </label>
+        <div id="modalStudentPills" class="flex flex-wrap gap-2"></div>
+        <input id="inputDirectStudent" type="text" placeholder="點選上方名單，或直接輸入學生姓名（例如：小明）"
+          class="w-full bg-black border-2 border-zinc-700 focus:border-sky-400 rounded-xl px-4 py-3 text-base font-bold text-white outline-none" />
+      </div>
+
+      <!-- 學生前台 index.html 基礎網址確認（避免指向後台 admin.html） -->
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between">
+          <label for="inputDirectBaseUrl" class="block text-xs font-bold text-zinc-400">
+            2. 學生前台網頁位址（必須指向 <code class="text-sky-300">index.html</code>）
+          </label>
+          <button id="btnResetBaseUrl" type="button" class="text-xs text-sky-400 hover:underline">自動偵測</button>
+        </div>
+        <input id="inputDirectBaseUrl" type="url" placeholder="https://你的網站/index.html"
+          class="w-full bg-black border border-zinc-700 focus:border-sky-400 rounded-xl px-3.5 py-2.5 text-xs font-mono text-zinc-200 outline-none" />
+        <p id="directBaseUrlWarning" class="hidden text-xs text-amber-300 font-bold">
+          ⚠️ 偵測到網址似乎仍指向後台或本機路徑，請確認已將 index.html 與 admin.html 上傳至同一 HTTPS 網站並填入 index.html 完整網址。
+        </p>
+      </div>
+
+      <!-- 即時生成的完整直連網址預覽 -->
+      <div class="space-y-1.5">
+        <label class="block text-xs font-bold text-emerald-400">✅ 產生的專屬直連網址（可直接傳送給家長或加入 iPad 桌面）</label>
+        <textarea id="previewDirectUrl" readonly rows="3"
+          class="w-full bg-black border border-emerald-800/80 rounded-xl p-3 text-xs font-mono text-emerald-300 outline-none select-all resize-none"></textarea>
+      </div>
+
+      <!-- 複製與測試按鈕 -->
+      <div class="flex flex-col sm:flex-row gap-2.5 pt-1">
+        <button id="btnCopyGeneratedDirectUrl" type="button"
+          class="flex-1 bg-yellow-400 hover:bg-yellow-300 text-black font-extrabold py-3.5 px-5 rounded-2xl text-base transition active:scale-95">
+          📋 複製直連網址
+        </button>
+        <a id="btnTestDirectUrl" href="#" target="_blank" rel="noopener noreferrer"
+          class="sm:w-44 bg-sky-600 hover:bg-sky-500 text-white font-extrabold py-3.5 px-4 rounded-2xl text-base text-center transition active:scale-95">
+          👁️ 測試開啟 ↗
+        </a>
       </div>
     </div>
   </div>
@@ -78,7 +168,6 @@
     <!-- 分頁 1：學校總控台與各老師 Web App URL 整合管理                       -->
     <!-- =================================================================== -->
     <section id="panelTeachers" class="space-y-6">
-      <!-- 學校總控台連線區 -->
       <div class="bg-zinc-900 border border-zinc-800 rounded-3xl p-6 space-y-4">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
@@ -101,7 +190,6 @@
         <div id="hubConnectMsg" class="hidden text-sm font-bold rounded-xl px-4 py-3"></div>
       </div>
 
-      <!-- 老師名單與各自 Web App URL 編輯區 -->
       <div class="bg-zinc-900 border border-zinc-800 rounded-3xl p-6 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -118,9 +206,7 @@
           </div>
         </div>
 
-        <div id="teacherAdminList" class="space-y-3">
-          <!-- 動態產生各老師設定卡片 -->
-        </div>
+        <div id="teacherAdminList" class="space-y-3"></div>
       </div>
     </section>
 
@@ -128,7 +214,6 @@
     <!-- 分頁 2：各老師題組、學生名單與老師真人錄音（跨 iPad 同步）             -->
     <!-- =================================================================== -->
     <section id="panelContent" class="hidden space-y-6">
-      <!-- 選擇要編輯哪位老師 -->
       <div class="bg-zinc-900 border border-zinc-800 rounded-3xl p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div class="flex flex-wrap items-center gap-3 flex-1">
           <label for="selectContentTeacher" class="text-base font-extrabold text-yellow-400 shrink-0">選擇老師：</label>
@@ -146,20 +231,16 @@
         </button>
       </div>
 
-      <!-- 狀態提示 -->
       <div id="contentLoadBanner" class="bg-zinc-900 border border-zinc-800 rounded-2xl p-6 text-center text-zinc-400">
         請先於上方選擇一位已設定 Web App URL 的老師，即可編輯其題組、學生名單與題目錄音。
       </div>
 
-      <!-- 老師專屬內容編輯區 -->
       <div id="contentEditorBody" class="hidden space-y-6">
-        <!-- 學生名單管理（讓 iPad 前台可一鍵點選） -->
+        <!-- 學生名單管理 -->
         <div class="bg-zinc-900 border border-zinc-800 rounded-3xl p-6 space-y-4">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 class="text-lg font-extrabold text-yellow-400">👦👧 該老師的學生名單（選填，方便 iPad 免打字點選）</h3>
-              <p class="text-xs text-zinc-400">輸入學生姓名並新增，家長或助教在 iPad 前台可直接點選名字，避免打錯字導致資料夾分散。</p>
-            </div>
+          <div>
+            <h3 class="text-lg font-extrabold text-yellow-400">👦👧 該老師的學生名單（方便免打字點選及產生直連網址）</h3>
+            <p class="text-xs text-zinc-400 mt-0.5">輸入學生姓名並新增，產生家長直連網址或在 iPad 前台時可直接一鍵點選。</p>
           </div>
           <div class="flex gap-2">
             <input id="inputNewStudent" type="text" placeholder="輸入學生姓名（可用逗號一次輸入多位，如：小明, 小華）"
@@ -179,8 +260,8 @@
               <select id="selectEditSet" class="flex-1 min-w-[180px] bg-black border-2 border-zinc-700 focus:border-yellow-400 rounded-xl px-4 py-2.5 text-base font-bold text-white outline-none"></select>
             </div>
             <div class="flex flex-wrap gap-2">
-              <button id="btnCopyParentSetLink" type="button" class="bg-sky-900/70 hover:bg-sky-800 text-sky-200 border border-sky-700 font-bold px-3.5 py-2 rounded-xl text-xs">
-                🔗 複製家長練習直連網址
+              <button id="btnCopyParentSetLink" type="button" class="bg-sky-500 hover:bg-sky-400 text-black font-extrabold px-4 py-2 rounded-xl text-xs transition active:scale-95">
+                🔗 複製家長練習直連網址（可指定學生）
               </button>
               <button id="btnNewSet" type="button" class="bg-yellow-400 hover:bg-yellow-300 text-black font-extrabold px-4 py-2 rounded-xl text-sm">
                 ＋ 新增題組
@@ -191,7 +272,6 @@
             </div>
           </div>
 
-          <!-- 題組名稱與參數 -->
           <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div class="space-y-4">
               <div>
@@ -214,7 +294,7 @@
               </div>
               <div>
                 <div class="flex justify-between text-xs font-bold mb-1">
-                  <span>系統語音語速</span>
+                  <span>粵語系統語音語速</span>
                   <span class="text-yellow-400"><span id="valSpeechRate">0.85</span> 倍</span>
                 </div>
                 <input id="rangeSpeechRate" type="range" min="0.5" max="1.3" step="0.05" value="0.85" class="w-full accent-yellow-400 cursor-pointer" />
@@ -236,7 +316,6 @@
             </div>
           </div>
 
-          <!-- 題目清單與老師錄音 -->
           <div class="space-y-3 pt-2">
             <div class="flex items-center justify-between">
               <h4 class="text-base font-extrabold text-yellow-400">📝 題目清單與老師語音</h4>
@@ -267,32 +346,30 @@
     <!-- 分頁 4：部署程式碼（總控台 + 各老師 v3）與 iPad 防錯設定教學           -->
     <!-- =================================================================== -->
     <section id="panelDeploy" class="hidden space-y-6 pb-10">
-      <!-- iPad 防靜音與免重複詢問麥克風設定指引 -->
       <div class="bg-emerald-950/40 border-2 border-emerald-700/70 rounded-3xl p-6 space-y-3">
-        <h2 class="text-lg font-extrabold text-emerald-300">📱 iPad Safari 錄音穩定必備設定（每部 iPad 只需設定一次）</h2>
+        <h2 class="text-lg font-extrabold text-emerald-300">📱 iPad Safari 錄音與粵語朗讀穩定必備設定</h2>
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm text-zinc-200">
           <div class="bg-black/50 rounded-2xl p-4 space-y-1">
-            <div class="font-extrabold text-yellow-400">1. 已升級為 16kHz WAV 錄音</div>
-            <p class="text-zinc-300 text-xs leading-relaxed">新版前台已全面棄用 iPad Safari 不穩定的 MediaRecorder M4A，改用標準 PCM WAV 錄音並自動切換音訊通道，徹底解決檔案無聲音與播放錯誤。</p>
+            <div class="font-extrabold text-yellow-400">1. 16kHz WAV 錄音＋自動切換通道</div>
+            <p class="text-zinc-300 text-xs leading-relaxed">朗讀題目時自動維持播放模式（粵語大聲清晰），拍按空白鍵才開啟麥克風錄製標準 PCM WAV 檔，徹底解決檔案無聲與無法讀題問題。</p>
           </div>
           <div class="bg-black/50 rounded-2xl p-4 space-y-1">
             <div class="font-extrabold text-yellow-400">2. 設為「允許」麥克風</div>
-            <p class="text-zinc-300 text-xs leading-relaxed">在 iPad Safari 打開前台網址後，點擊網址列左側「設定圖示」→「網站設定」→ 麥克風改為「<span class="text-white font-bold">允許</span>」，避免答題間隔超過 60 秒時 Safari 再次跳出授權窗。</p>
+            <p class="text-zinc-300 text-xs leading-relaxed">在 iPad Safari 打開前台網址後，點擊網址列左側「設定圖示」→「網站設定」→ 麥克風改為「<span class="text-white font-bold">允許</span>」，避免答題間隔較長時再次跳出詢問視窗。</p>
           </div>
           <div class="bg-black/50 rounded-2xl p-4 space-y-1">
             <div class="font-extrabold text-yellow-400">3. 內建總控台網址免每機設定</div>
-            <p class="text-zinc-300 text-xs leading-relaxed">取得總控台網址後，可貼入 <code class="text-yellow-300">index.html</code> 與 <code class="text-yellow-300">admin.html</code> 程式碼頂端的 <code class="text-yellow-300">DEFAULT_MASTER_HUB_URL</code>，上傳至 GitHub Pages 等 HTTPS 空間即可全校即開即用。</p>
+            <p class="text-zinc-300 text-xs leading-relaxed">將總控台網址貼入 <code class="text-yellow-300">index.html</code> 與 <code class="text-yellow-300">admin.html</code> 的 <code class="text-yellow-300">DEFAULT_MASTER_HUB_URL</code>，一起上傳至 HTTPS 網站即可。</p>
           </div>
         </div>
       </div>
 
-      <!-- 程式碼 A：學校總控台 Apps Script -->
       <div class="bg-zinc-900 border border-zinc-800 rounded-3xl p-6 space-y-4">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <span class="bg-sky-500 text-black font-extrabold text-xs px-2.5 py-0.5 rounded-full">全校只需部署 1 次</span>
             <h3 class="text-lg font-extrabold text-yellow-400 mt-1">程式碼 A：學校總控台 Apps Script（整合各老師 Web App URL）</h3>
-            <p class="text-xs text-zinc-400">請以學校管理員 Google 帳號至 script.google.com 建立專案，部署為「網頁應用程式」（執行身分：我、存取：所有人），將網址貼回「分頁 1」。</p>
+            <p class="text-xs text-zinc-400">以學校管理員 Google 帳號至 script.google.com 部署為「網頁應用程式」（執行身分：我、存取：所有人），將網址貼回「分頁 1」。</p>
           </div>
           <button id="btnCopyMasterGas" type="button" class="bg-sky-500 hover:bg-sky-400 text-black font-extrabold px-5 py-2.5 rounded-xl text-sm shrink-0">
             📋 複製總控台程式碼
@@ -301,13 +378,12 @@
         <pre id="masterGasPreview" class="bg-black border border-zinc-800 rounded-2xl p-4 text-xs text-sky-300 font-mono overflow-x-auto max-h-64 select-all"></pre>
       </div>
 
-      <!-- 程式碼 B：各老師專屬 Apps Script v3 -->
       <div class="bg-zinc-900 border border-zinc-800 rounded-3xl p-6 space-y-4">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <span class="bg-emerald-500 text-black font-extrabold text-xs px-2.5 py-0.5 rounded-full">每位老師各部署 1 次</span>
             <h3 class="text-lg font-extrabold text-yellow-400 mt-1">程式碼 B：各老師專屬 Apps Script v3（WAV 錄音歸檔＋題組與老師錄音雲端同步）</h3>
-            <p class="text-xs text-zinc-400">請各位老師在自己的 Google 帳號部署此腳本（執行身分：我、存取：所有人），再將各自的 Web App URL 交由管理員填入「分頁 1」總表。</p>
+            <p class="text-xs text-zinc-400">各位老師在自己的 Google 帳號部署此腳本（執行身分：我、存取：所有人），將網址填入「分頁 1」總表即可。</p>
           </div>
           <button id="btnCopyTeacherGas" type="button" class="bg-emerald-500 hover:bg-emerald-400 text-black font-extrabold px-5 py-2.5 rounded-xl text-sm shrink-0">
             📋 複製老師端 v3 程式碼
@@ -325,9 +401,10 @@
     // =========================================================================
     // 🏫 學校管理員設定區：貼上「學校總控台 Web App URL」後，後台開啟即自動連線
     // =========================================================================
-    const DEFAULT_MASTER_HUB_URL = 'https://script.google.com/macros/s/AKfycbwCkLvED_3NCKERaBvPLFX_VE_s1TjZzufLnZYUI_Hj0eWfvZKe3s3_OK1qhoj7vANyPQ/exec';
+    const DEFAULT_MASTER_HUB_URL = '';
 
     const STORAGE_KEY_HUB = 'sen_quiz_master_hub_url_v3';
+    const STORAGE_KEY_FRONTEND_BASE = 'sen_quiz_frontend_base_url_v3';
 
     const admin = {
       masterHubUrl: '',
@@ -354,6 +431,19 @@
       confirmDesc: document.getElementById('confirmDesc'),
       btnConfirmOk: document.getElementById('btnConfirmOk'),
       btnConfirmCancel: document.getElementById('btnConfirmCancel'),
+
+      parentLinkModal: document.getElementById('parentLinkModal'),
+      btnCloseParentModal: document.getElementById('btnCloseParentModal'),
+      modalLockedTeacher: document.getElementById('modalLockedTeacher'),
+      modalLockedSet: document.getElementById('modalLockedSet'),
+      modalStudentPills: document.getElementById('modalStudentPills'),
+      inputDirectStudent: document.getElementById('inputDirectStudent'),
+      inputDirectBaseUrl: document.getElementById('inputDirectBaseUrl'),
+      btnResetBaseUrl: document.getElementById('btnResetBaseUrl'),
+      directBaseUrlWarning: document.getElementById('directBaseUrlWarning'),
+      previewDirectUrl: document.getElementById('previewDirectUrl'),
+      btnCopyGeneratedDirectUrl: document.getElementById('btnCopyGeneratedDirectUrl'),
+      btnTestDirectUrl: document.getElementById('btnTestDirectUrl'),
 
       hubStatusBadge: document.getElementById('hubStatusBadge'),
       linkOpenStudentApp: document.getElementById('linkOpenStudentApp'),
@@ -711,10 +801,10 @@ function jsonResponse(obj) {
 }`;
 
     /* =========================================================================
-     * 工具函式 & 16kHz PCM WAV 錄音器（老師後台錄製題目語音用）
+     * 工具函式
      * ========================================================================= */
     let toastTimer = null;
-    function showToast(msg, ms = 3000) {
+    function showToast(msg, ms = 3200) {
       els.toastMessage.textContent = msg;
       els.toast.classList.remove('hidden');
       clearTimeout(toastTimer);
@@ -745,6 +835,16 @@ function jsonResponse(obj) {
     }
 
     function copyTextToClipboard(text, successMsg) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => {
+          showToast(successMsg);
+        }).catch(() => fallbackCopy(text, successMsg));
+      } else {
+        fallbackCopy(text, successMsg);
+      }
+    }
+
+    function fallbackCopy(text, successMsg) {
       const ta = document.createElement('textarea');
       ta.value = text;
       ta.style.position = 'fixed';
@@ -755,29 +855,38 @@ function jsonResponse(obj) {
         document.execCommand('copy');
         showToast(successMsg);
       } catch (e) {
-        showToast('複製失敗，請手動選取文字複製。');
+        showToast('複製失敗，請手動選取網址複製。');
       }
       document.body.removeChild(ta);
+    }
+
+    function safeGetStorage(key) {
+      try { return localStorage.getItem(key) || ''; } catch (e) { return ''; }
+    }
+
+    function safeSetStorage(key, val) {
+      try { localStorage.setItem(key, val); } catch (e) { /* 忽略受限環境 */ }
     }
 
     function blobToBase64(blob) {
       return new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onloadend = () => {
-          const s = String(reader.result || '');
-          const idx = s.indexOf(',');
-          resolve(idx >= 0 ? s.slice(idx + 1) : s);
+          const res = String(reader.result || '');
+          const idx = res.indexOf(',');
+          resolve(idx >= 0 ? res.slice(idx + 1) : res);
         };
         reader.onerror = reject;
         reader.readAsDataURL(blob);
       });
     }
 
-    function base64ToBlob(b64, mime = 'audio/wav') {
+    function base64ToBlob(b64, mimeType) {
       const bin = atob(b64);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      return new Blob([bytes], { type: mime });
+      const len = bin.length;
+      const bytes = new Uint8Array(len);
+      for (let i = 0; i < len; i++) bytes[i] = bin.charCodeAt(i);
+      return new Blob([bytes], { type: mimeType || 'audio/wav' });
     }
 
     async function postJsonGas(url, payload) {
@@ -788,14 +897,18 @@ function jsonResponse(obj) {
       });
       const text = await resp.text();
       let data;
-      try { data = JSON.parse(text); } catch (e) {
-        throw new Error('伺服器回傳格式錯誤（請確認 Apps Script 權限設為「所有人」）');
+      try {
+        data = JSON.parse(text);
+      } catch (e) {
+        throw new Error('伺服器回傳非 JSON 格式（請確認部署權限已設為「所有人」）');
       }
-      if (!data || data.ok === false) throw new Error((data && data.error) || '請求失敗');
+      if (!data.ok) throw new Error(data.error || '雲端處理失敗');
       return data;
     }
 
-    // 與前台一致的高相容 16kHz PCM WAV 錄音器（同步於點擊手勢內先請求麥克風）
+    /* =========================================================================
+     * 16kHz PCM WAV 錄音器（老師錄製題目語音專用，確保 iPad Safari 100% 播放）
+     * ========================================================================= */
     const AdminWavRecorder = {
       isRecording: false,
       stream: null,
@@ -804,121 +917,198 @@ function jsonResponse(obj) {
       silentGain: null,
       chunks: [],
       sampleRate: 48000,
-      totalSamples: 0,
 
-      async start() {
-        this.abort();
+      startSyncRequest() {
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          throw new Error('瀏覽器不支援麥克風 API（請確認使用 HTTPS 連線與 Safari）');
+          return Promise.reject(new Error('瀏覽器不支援麥克風錄音（請使用 https:// 網址與新版 Safari/Chrome）'));
         }
-        // 必須在任何 await 之前同步呼叫 getUserMedia
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        return navigator.mediaDevices.getUserMedia({ audio: true });
+      },
 
+      async attachStream(stream) {
+        this.cleanup();
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (!admin.audioCtx || admin.audioCtx.state === 'closed') admin.audioCtx = new AudioCtx();
+        if (!admin.audioCtx || admin.audioCtx.state === 'closed') {
+          admin.audioCtx = new AudioCtx();
+        }
         if (admin.audioCtx.state !== 'running') await admin.audioCtx.resume();
 
         this.stream = stream;
         this.sampleRate = admin.audioCtx.sampleRate || 48000;
         this.chunks = [];
-        this.totalSamples = 0;
         this.isRecording = true;
 
-        const src = admin.audioCtx.createMediaStreamSource(stream);
-        const proc = admin.audioCtx.createScriptProcessor(4096, 1, 1);
-        const gain = admin.audioCtx.createGain();
-        gain.gain.value = 0;
+        const source = admin.audioCtx.createMediaStreamSource(stream);
+        const processor = admin.audioCtx.createScriptProcessor(4096, 1, 1);
+        const silentGain = admin.audioCtx.createGain();
+        silentGain.gain.value = 0;
 
-        proc.onaudioprocess = e => {
+        processor.onaudioprocess = e => {
           if (!this.isRecording) return;
-          const inp = e.inputBuffer.getChannelData(0);
-          const copy = new Float32Array(inp.length);
-          copy.set(inp);
-          this.chunks.push(copy);
-          this.totalSamples += copy.length;
+          const input = e.inputBuffer.getChannelData(0);
+          this.chunks.push(new Float32Array(input));
         };
 
-        src.connect(proc);
-        proc.connect(gain);
-        gain.connect(admin.audioCtx.destination);
-        this.source = src;
-        this.processor = proc;
-        this.silentGain = gain;
+        source.connect(processor);
+        processor.connect(silentGain);
+        silentGain.connect(admin.audioCtx.destination);
+
+        this.source = source;
+        this.processor = processor;
+        this.silentGain = silentGain;
       },
 
-      stop() {
+      stopAndBuildWav() {
         this.isRecording = false;
         const chunks = this.chunks;
-        const rate = this.sampleRate;
-        const total = this.totalSamples;
-        this.abort();
+        const inRate = this.sampleRate;
+        this.cleanup();
 
-        if (total === 0) return null;
-        const merged = new Float32Array(total);
-        let off = 0;
-        for (const c of chunks) { merged.set(c, off); off += c.length; }
+        const totalLen = chunks.reduce((acc, c) => acc + c.length, 0);
+        if (totalLen === 0) return null;
 
-        const targetRate = 16000;
-        const ratio = rate / targetRate;
-        const outLen = Math.round(merged.length / ratio);
-        const down = new Float32Array(outLen);
+        const merged = new Float32Array(totalLen);
+        let offset = 0;
+        for (const c of chunks) {
+          merged.set(c, offset);
+          offset += c.length;
+        }
+
+        // 降取樣至 16000Hz（檔案輕量且語音清晰）
+        const outRate = 16000;
+        const ratio = inRate / outRate;
+        const outLen = Math.max(1, Math.floor(merged.length / ratio));
+        const resampled = new Float32Array(outLen);
         for (let i = 0; i < outLen; i++) {
-          const s0 = Math.round(i * ratio);
-          const s1 = Math.min(merged.length, Math.round((i + 1) * ratio));
-          let sum = 0;
-          for (let j = s0; j < s1; j++) sum += merged[j];
-          down[i] = s1 > s0 ? sum / (s1 - s0) : 0;
+          const srcIdx = i * ratio;
+          const lo = Math.floor(srcIdx);
+          const hi = Math.min(lo + 1, merged.length - 1);
+          const frac = srcIdx - lo;
+          resampled[i] = merged[lo] * (1 - frac) + merged[hi] * frac;
         }
 
-        const dataLen = down.length * 2;
-        const buf = new ArrayBuffer(44 + dataLen);
-        const view = new DataView(buf);
-        const ws = (o, s) => { for (let i = 0; i < s.length; i++) view.setUint8(o + i, s.charCodeAt(i)); };
-        ws(0, 'RIFF'); view.setUint32(4, 36 + dataLen, true); ws(8, 'WAVE'); ws(12, 'fmt ');
-        view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
-        view.setUint32(24, targetRate, true); view.setUint32(28, targetRate * 2, true);
-        view.setUint16(32, 2, true); view.setUint16(34, 16, true); ws(36, 'data');
-        view.setUint32(40, dataLen, true);
-        let p = 44;
-        for (let i = 0; i < down.length; i++) {
-          const s = Math.max(-1, Math.min(1, down[i]));
-          view.setInt16(p, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
-          p += 2;
+        // 編碼為標準 16-bit PCM WAV
+        const buffer = new ArrayBuffer(44 + outLen * 2);
+        const view = new DataView(buffer);
+        const writeStr = (pos, str) => {
+          for (let i = 0; i < str.length; i++) view.setUint8(pos + i, str.charCodeAt(i));
+        };
+        writeStr(0, 'RIFF');
+        view.setUint32(4, 36 + outLen * 2, true);
+        writeStr(8, 'WAVE');
+        writeStr(12, 'fmt ');
+        view.setUint32(16, 16, true);
+        view.setUint16(20, 1, true);
+        view.setUint16(22, 1, true);
+        view.setUint32(24, outRate, true);
+        view.setUint32(28, outRate * 2, true);
+        view.setUint16(32, 2, true);
+        view.setUint16(34, 16, true);
+        writeStr(36, 'data');
+        view.setUint32(40, outLen * 2, true);
+
+        let byteOffset = 44;
+        for (let i = 0; i < outLen; i++) {
+          const s = Math.max(-1, Math.min(1, resampled[i]));
+          view.setInt16(byteOffset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+          byteOffset += 2;
         }
-        return new Blob([buf], { type: 'audio/wav' });
+
+        return new Blob([buffer], { type: 'audio/wav' });
       },
 
-      abort() {
-        this.isRecording = false;
+      cleanup() {
         try {
           if (this.processor) { this.processor.onaudioprocess = null; this.processor.disconnect(); }
           if (this.source) this.source.disconnect();
           if (this.silentGain) this.silentGain.disconnect();
           if (this.stream) this.stream.getTracks().forEach(t => t.stop());
         } catch (e) {}
-        this.processor = null; this.source = null; this.silentGain = null; this.stream = null; this.chunks = [];
+        this.processor = null;
+        this.source = null;
+        this.silentGain = null;
+        this.stream = null;
+        this.chunks = [];
       }
     };
+
+    /* =========================================================================
+     * 學生前台網址計算（強制對應同目錄的 index.html，絕不指向 admin.html）
+     * ========================================================================= */
+    function computeDefaultFrontendBaseUrl() {
+      try {
+        if (/^https?:$/i.test(window.location.protocol)) {
+          const url = new URL(window.location.href);
+          url.search = '';
+          url.hash = '';
+          if (url.pathname.endsWith('/')) {
+            url.pathname += 'index.html';
+          } else {
+            url.pathname = url.pathname.replace(/\/[^/]*$/, '/index.html');
+          }
+          return url.toString();
+        }
+      } catch (e) {}
+      return 'index.html';
+    }
+
+    function getPreferredFrontendBaseUrl() {
+      const saved = safeGetStorage(STORAGE_KEY_FRONTEND_BASE).trim();
+      if (saved && !/admin\.html/i.test(saved)) return saved;
+      return computeDefaultFrontendBaseUrl();
+    }
+
+    function buildFrontendUrl(extraParams = {}, customBaseUrl = '') {
+      const params = new URLSearchParams();
+      if (admin.masterHubUrl) params.set('hub', admin.masterHubUrl);
+      Object.entries(extraParams).forEach(([k, v]) => {
+        if (v !== undefined && v !== null && String(v).trim() !== '') {
+          params.set(k, String(v).trim());
+        }
+      });
+      const qs = params.toString();
+      const baseStr = (customBaseUrl || getPreferredFrontendBaseUrl()).trim() || 'index.html';
+
+      try {
+        if (/^https?:\/\//i.test(baseStr)) {
+          const u = new URL(baseStr);
+          u.search = qs ? `?${qs}` : '';
+          u.hash = '';
+          return u.toString();
+        }
+      } catch (e) {}
+      const cleanBase = baseStr.split('?')[0].split('#')[0] || 'index.html';
+      return qs ? `${cleanBase}?${qs}` : cleanBase;
+    }
+
+    function updateHeaderFrontendLink() {
+      els.linkOpenStudentApp.href = buildFrontendUrl();
+    }
+
+    els.btnCopyFrontendLink.addEventListener('click', () => {
+      const url = buildFrontendUrl();
+      copyTextToClipboard(url, '🔗 已複製學生前台 iPad 免設定連結！');
+    });
 
     /* =========================================================================
      * 分頁切換
      * ========================================================================= */
     function switchTab(name) {
-      const map = [
-        { k: 'teachers', btn: els.tabBtnTeachers, panel: els.panelTeachers },
-        { k: 'content', btn: els.tabBtnContent, panel: els.panelContent },
-        { k: 'records', btn: els.tabBtnRecords, panel: els.panelRecords },
-        { k: 'deploy', btn: els.tabBtnDeploy, panel: els.panelDeploy }
+      const tabs = [
+        { name: 'teachers', btn: els.tabBtnTeachers, panel: els.panelTeachers },
+        { name: 'content', btn: els.tabBtnContent, panel: els.panelContent },
+        { name: 'records', btn: els.tabBtnRecords, panel: els.panelRecords },
+        { name: 'deploy', btn: els.tabBtnDeploy, panel: els.panelDeploy }
       ];
-      map.forEach(t => {
-        const active = t.k === name;
+      tabs.forEach(t => {
+        const active = t.name === name;
         t.panel.classList.toggle('hidden', !active);
         t.btn.className = active
           ? 'nav-tab bg-yellow-400 text-black font-extrabold py-3 px-3 rounded-xl text-sm transition'
           : 'nav-tab text-zinc-300 hover:text-white font-bold py-3 px-3 rounded-xl text-sm transition';
       });
 
-      if (name === 'content') populateContentTeacherDropdown();
+      if (name === 'content') renderContentTeacherSelector();
       if (name === 'records') renderRecordsTab();
     }
 
@@ -928,237 +1118,227 @@ function jsonResponse(obj) {
     els.tabBtnDeploy.addEventListener('click', () => switchTab('deploy'));
 
     /* =========================================================================
-     * 分頁 1：學校總控台連線與老師名單管理
+     * 分頁 1：學校總控台連線與各老師 URL 管理
      * ========================================================================= */
-    function updateHubUI() {
-      if (admin.masterHubUrl) {
-        els.hubStatusBadge.textContent = '☁️ 總控台已連結';
-        els.hubStatusBadge.className = 'bg-emerald-950 text-emerald-300 font-bold text-xs px-3 py-1 rounded-full border border-emerald-700';
-        const frontendUrl = buildFrontendUrl();
-        els.linkOpenStudentApp.href = frontendUrl;
-      } else {
-        els.hubStatusBadge.textContent = '☁️ 總控台未連結';
-        els.hubStatusBadge.className = 'bg-zinc-800 text-zinc-400 font-bold text-xs px-3 py-1 rounded-full border border-zinc-700';
-        els.linkOpenStudentApp.href = 'index.html';
-      }
-      if (admin.masterSheetUrl) {
-        els.linkMasterSheet.href = admin.masterSheetUrl;
-        els.linkMasterSheet.classList.remove('hidden');
-      } else {
-        els.linkMasterSheet.classList.add('hidden');
-      }
-    }
-
-    function buildFrontendUrl(extraParams = {}) {
-      const base = new URL('index.html', window.location.href);
-      if (admin.masterHubUrl) base.searchParams.set('hub', admin.masterHubUrl);
-      Object.entries(extraParams).forEach(([k, v]) => {
-        if (v) base.searchParams.set(k, v);
-      });
-      return base.toString();
-    }
-
-    els.btnCopyFrontendLink.addEventListener('click', () => {
-      if (!admin.masterHubUrl) {
-        showToast('請先連結學校總控台網址，即可產生免設定的 iPad 連結！');
-        return;
-      }
-      copyTextToClipboard(buildFrontendUrl(), '🔗 已複製 iPad 前台免設定連結！貼到 iPad Safari 開啟一次即永久綁定。');
-    });
-
-    async function connectMasterHub(url) {
-      const cleanUrl = (url || '').trim();
+    async function connectMasterHub(urlToUse, silent = false) {
+      const cleanUrl = (urlToUse || els.inputMasterHubUrl.value).trim();
       if (!cleanUrl) {
-        showToast('請先貼上學校總控台 Web App URL！');
+        if (!silent) showToast('請先輸入學校總控台 Web App URL！');
         return;
       }
-      els.hubConnectMsg.className = 'text-sm font-bold rounded-xl px-4 py-3 bg-zinc-800 text-yellow-300';
-      els.hubConnectMsg.textContent = '⏳ 正在連線至學校總控台並載入老師總表…';
-      els.hubConnectMsg.classList.remove('hidden');
+
+      if (!silent) {
+        els.hubConnectMsg.className = 'text-sm font-bold rounded-xl px-4 py-3 bg-zinc-800 text-yellow-300';
+        els.hubConnectMsg.textContent = '⏳ 正在連線學校總控台並讀取老師名單…';
+        els.hubConnectMsg.classList.remove('hidden');
+      }
 
       try {
         const res = await postJsonGas(cleanUrl, { action: 'listTeachers' });
         admin.masterHubUrl = cleanUrl;
         admin.masterSheetUrl = res.sheetUrl || '';
-        localStorage.setItem(STORAGE_KEY_HUB, cleanUrl);
-        admin.teachers = (res.teachers || []).map(t => ({ ...t, _status: '', _sheetUrl: '', _folderUrl: '' }));
-        if (admin.teachers.length === 0) {
-          admin.teachers.push({ teacherId: genId('t'), name: '', group: '', webAppUrl: '', enabled: true, _status: '' });
+        safeSetStorage(STORAGE_KEY_HUB, cleanUrl);
+        admin.teachers = (res.teachers || []).map(t => ({
+          teacherId: t.teacherId || genId('t'),
+          name: t.name || '',
+          group: t.group || '',
+          webAppUrl: t.webAppUrl || '',
+          enabled: t.enabled !== false,
+          _status: '',
+          _sheetUrl: '',
+          _folderUrl: ''
+        }));
+
+        els.hubStatusBadge.textContent = `☁️ 已連結總控台（${admin.teachers.length} 位老師）`;
+        els.hubStatusBadge.className = 'bg-emerald-950 text-emerald-300 font-bold text-xs px-3 py-1 rounded-full border border-emerald-700';
+
+        if (admin.masterSheetUrl) {
+          els.linkMasterSheet.href = admin.masterSheetUrl;
+          els.linkMasterSheet.classList.remove('hidden');
         }
 
-        updateHubUI();
+        if (!silent) {
+          els.hubConnectMsg.className = 'text-sm font-bold rounded-xl px-4 py-3 bg-emerald-950/70 border border-emerald-700 text-emerald-300';
+          els.hubConnectMsg.textContent = `✅ ${res.message || '連線成功！'} 共載入 ${admin.teachers.length} 位老師。`;
+          els.hubConnectMsg.classList.remove('hidden');
+        }
+
+        updateHeaderFrontendLink();
         renderTeacherAdminList();
-        els.hubConnectMsg.className = 'text-sm font-bold rounded-xl px-4 py-3 bg-emerald-950/70 border border-emerald-700 text-emerald-300';
-        els.hubConnectMsg.textContent = `✅ 學校總控台連線成功！目前已載入 ${res.teachers ? res.teachers.length : 0} 位老師。`;
       } catch (err) {
         els.hubConnectMsg.className = 'text-sm font-bold rounded-xl px-4 py-3 bg-red-950/70 border border-red-700 text-red-300';
         els.hubConnectMsg.textContent = `❌ 總控台連線失敗：${err.message}`;
+        els.hubConnectMsg.classList.remove('hidden');
       }
     }
 
-    els.btnConnectHub.addEventListener('click', () => connectMasterHub(els.inputMasterHubUrl.value));
+    els.btnConnectHub.addEventListener('click', () => connectMasterHub());
 
     function renderTeacherAdminList() {
       els.teacherAdminList.innerHTML = '';
       if (admin.teachers.length === 0) {
-        els.teacherAdminList.innerHTML = `<div class="text-center text-zinc-500 py-8">尚未建立老師名單，請點擊右上角「＋ 新增老師」。</div>`;
+        els.teacherAdminList.innerHTML = `
+          <div class="bg-black/50 border border-zinc-800 rounded-2xl p-6 text-center text-zinc-400 text-sm">
+            尚未新增任何老師。請點擊右上角「＋ 新增老師」，填入老師姓名與該老師的專屬 Web App URL。
+          </div>`;
         return;
       }
 
       admin.teachers.forEach((t, idx) => {
-        const card = document.createElement('div');
-        card.className = 'bg-black/60 border border-zinc-800 rounded-2xl p-4 space-y-3';
-        card.innerHTML = `
+        const row = document.createElement('div');
+        row.className = 'bg-black/60 border border-zinc-800 rounded-2xl p-4 space-y-3';
+        row.innerHTML = `
           <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
             <div class="md:col-span-3">
-              <label class="block text-[11px] text-zinc-400 font-bold mb-1">老師姓名（顯示於 iPad 前台）</label>
-              <input type="text" data-idx="${idx}" data-field="name" value="${escapeHtml(t.name)}" placeholder="例如：陳老師"
+              <label class="block text-xs text-zinc-400 mb-1">老師姓名</label>
+              <input type="text" data-idx="${idx}" data-field="name" value="${escapeHtml(t.name)}" placeholder="如：陳老師"
                 class="t-input w-full bg-zinc-950 border border-zinc-700 focus:border-yellow-400 rounded-xl px-3 py-2 text-sm font-bold text-white outline-none" />
             </div>
             <div class="md:col-span-2">
-              <label class="block text-[11px] text-zinc-400 font-bold mb-1">班別／組別（選填）</label>
-              <input type="text" data-idx="${idx}" data-field="group" value="${escapeHtml(t.group)}" placeholder="例如：一甲班"
+              <label class="block text-xs text-zinc-400 mb-1">班別／組別</label>
+              <input type="text" data-idx="${idx}" data-field="group" value="${escapeHtml(t.group)}" placeholder="如：小一甲"
                 class="t-input w-full bg-zinc-950 border border-zinc-700 focus:border-yellow-400 rounded-xl px-3 py-2 text-sm text-white outline-none" />
             </div>
-            <div class="md:col-span-5">
-              <label class="block text-[11px] text-zinc-400 font-bold mb-1">該老師專屬 Web App URL（程式碼 B 部署網址）</label>
-              <input type="url" data-idx="${idx}" data-field="webAppUrl" value="${escapeHtml(t.webAppUrl)}" placeholder="https://script.google.com/macros/s/.../exec"
+            <div class="md:col-span-7">
+              <label class="block text-xs text-zinc-400 mb-1">老師專屬 Google Apps Script Web App URL</label>
+              <input type="url" data-idx="${idx}" data-field="webAppUrl" value="${escapeHtml(t.webAppUrl)}" placeholder="https://script.google.com/macros/s/....../exec"
                 class="t-input w-full bg-zinc-950 border border-zinc-700 focus:border-yellow-400 rounded-xl px-3 py-2 text-xs font-mono text-white outline-none" />
             </div>
-            <div class="md:col-span-2 flex items-center justify-end gap-2 pt-4 md:pt-4">
-              <label class="flex items-center gap-1.5 text-xs font-bold text-zinc-300 cursor-pointer">
-                <input type="checkbox" data-idx="${idx}" class="t-enable w-4 h-4 accent-yellow-400" ${t.enabled !== false ? 'checked' : ''} />
-                啟用
-              </label>
-              <button type="button" data-del="${idx}" class="t-del bg-zinc-800 hover:bg-red-900/70 text-zinc-400 hover:text-red-300 px-2.5 py-2 rounded-lg text-xs font-bold">✕</button>
-            </div>
           </div>
-          <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-zinc-900 text-xs">
-            <div class="flex items-center gap-2">
-              <button type="button" data-test="${idx}" class="t-test bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold px-3 py-1.5 rounded-lg">
-                🔌 測試這位老師的雲端連線
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <label class="inline-flex items-center gap-1.5 text-xs text-zinc-300 cursor-pointer">
+                <input type="checkbox" data-idx="${idx}" class="t-enabled accent-yellow-400 w-4 h-4" ${t.enabled !== false ? 'checked' : ''} />
+                在前台顯示
+              </label>
+              <button type="button" data-idx="${idx}" class="t-test bg-zinc-800 hover:bg-zinc-700 text-sky-300 border border-sky-800 font-bold text-xs px-3 py-1.5 rounded-lg">
+                🔌 測試此老師連線
               </button>
-              <button type="button" data-manage="${idx}" class="t-manage bg-zinc-800 hover:bg-zinc-700 text-yellow-400 font-bold px-3 py-1.5 rounded-lg">
-                📚 編輯題組與錄音 →
-              </button>
-              ${t._sheetUrl ? `<a href="${t._sheetUrl}" target="_blank" rel="noopener noreferrer" class="text-emerald-400 hover:underline font-bold">📊 開啟試算表 ↗</a>` : ''}
+              <span id="tStatus_${idx}" class="text-xs font-bold text-zinc-400">${escapeHtml(t._status || '')}</span>
             </div>
-            <span class="font-bold ${t._status && t._status.startsWith('✅') ? 'text-emerald-400' : (t._status && t._status.startsWith('❌') ? 'text-red-400' : 'text-zinc-500')}">
-              ${escapeHtml(t._status || '尚未測試')}
-            </span>
+            <button type="button" data-idx="${idx}" class="t-del bg-zinc-900 hover:bg-red-900/70 text-red-400 border border-red-900/50 font-bold text-xs px-3 py-1.5 rounded-lg">
+              🗑️ 移除
+            </button>
           </div>
         `;
-        els.teacherAdminList.appendChild(card);
+        els.teacherAdminList.appendChild(row);
       });
 
       els.teacherAdminList.querySelectorAll('.t-input').forEach(inp => {
         inp.addEventListener('input', e => {
           const i = Number(e.target.dataset.idx);
-          admin.teachers[i][e.target.dataset.field] = e.target.value;
+          const f = e.target.dataset.field;
+          if (admin.teachers[i]) admin.teachers[i][f] = e.target.value;
         });
       });
 
-      els.teacherAdminList.querySelectorAll('.t-enable').forEach(chk => {
+      els.teacherAdminList.querySelectorAll('.t-enabled').forEach(chk => {
         chk.addEventListener('change', e => {
-          admin.teachers[Number(e.target.dataset.idx)].enabled = e.target.checked;
-        });
-      });
-
-      els.teacherAdminList.querySelectorAll('.t-del').forEach(btn => {
-        btn.addEventListener('click', e => {
-          const i = Number(e.currentTarget.dataset.del);
-          const name = admin.teachers[i].name || '此位老師';
-          showConfirm('移除老師', `確定要從總表移除「${name}」嗎？（不會刪除該老師 Google Drive 內的既有檔案）`, () => {
-            admin.teachers.splice(i, 1);
-            renderTeacherAdminList();
-          });
+          const i = Number(e.target.dataset.idx);
+          if (admin.teachers[i]) admin.teachers[i].enabled = e.target.checked;
         });
       });
 
       els.teacherAdminList.querySelectorAll('.t-test').forEach(btn => {
         btn.addEventListener('click', async e => {
-          const i = Number(e.currentTarget.dataset.test);
+          const i = Number(e.currentTarget.dataset.idx);
           const t = admin.teachers[i];
-          if (!t.webAppUrl.trim()) { showToast('請先填入這位老師的 Web App URL'); return; }
-          t._status = '⏳ 測試連線中…';
-          renderTeacherAdminList();
+          const statusEl = document.getElementById(`tStatus_${i}`);
+          if (!t || !t.webAppUrl.trim()) {
+            showToast('請先填入該老師的 Web App URL！');
+            return;
+          }
+          statusEl.textContent = '⏳ 測試中…';
+          statusEl.className = 'text-xs font-bold text-yellow-300';
           try {
             const res = await postJsonGas(t.webAppUrl.trim(), { action: 'ping' });
-            t._status = '✅ 連線正常（Drive 與試算表就緒）';
+            t._status = '✅ 連線正常';
             t._sheetUrl = res.sheetUrl || '';
             t._folderUrl = res.folderUrl || '';
+            statusEl.textContent = '✅ 連線正常（資料夾與試算表已就緒）';
+            statusEl.className = 'text-xs font-bold text-emerald-400';
           } catch (err) {
             t._status = `❌ ${err.message}`;
+            statusEl.textContent = `❌ 失敗：${err.message}`;
+            statusEl.className = 'text-xs font-bold text-red-400';
           }
-          renderTeacherAdminList();
         });
       });
 
-      els.teacherAdminList.querySelectorAll('.t-manage').forEach(btn => {
+      els.teacherAdminList.querySelectorAll('.t-del').forEach(btn => {
         btn.addEventListener('click', e => {
-          const t = admin.teachers[Number(e.currentTarget.dataset.manage)];
-          if (!t.webAppUrl.trim()) { showToast('請先為這位老師填入 Web App URL'); return; }
-          admin.editingTeacherId = t.teacherId;
-          switchTab('content');
-          loadSelectedTeacherConfig();
+          const i = Number(e.currentTarget.dataset.idx);
+          const t = admin.teachers[i];
+          showConfirm('移除老師', `確定要從總表移除「${t.name || '未命名老師'}」嗎？（不會刪除該老師 Google Drive 內的檔案）`, () => {
+            admin.teachers.splice(i, 1);
+            renderTeacherAdminList();
+          });
         });
       });
     }
 
     els.btnAddTeacher.addEventListener('click', () => {
-      admin.teachers.push({ teacherId: genId('t'), name: '', group: '', webAppUrl: '', enabled: true, _status: '' });
+      admin.teachers.push({
+        teacherId: genId('t'),
+        name: '',
+        group: '',
+        webAppUrl: '',
+        enabled: true,
+        _status: ''
+      });
       renderTeacherAdminList();
     });
 
     els.btnSyncTeachers.addEventListener('click', async () => {
       if (!admin.masterHubUrl) {
-        showToast('請先在上方貼上並連結「學校總控台 Web App URL」！');
+        showToast('請先於上方連結學校總控台網址！');
         return;
       }
-      const cleaned = admin.teachers
-        .filter(t => t.name.trim() || t.webAppUrl.trim())
+      const cleanList = admin.teachers
         .map(t => ({
           teacherId: t.teacherId || genId('t'),
-          name: t.name.trim(),
-          group: t.group.trim(),
-          webAppUrl: t.webAppUrl.trim(),
+          name: (t.name || '').trim(),
+          group: (t.group || '').trim(),
+          webAppUrl: (t.webAppUrl || '').trim(),
           enabled: t.enabled !== false
-        }));
+        }))
+        .filter(t => t.name || t.webAppUrl);
 
-      els.btnSyncTeachers.disabled = true;
-      els.btnSyncTeachers.textContent = '⏳ 同步中…';
+      showToast('⏳ 正在同步老師總表至學校總控台…', 2500);
       try {
-        const res = await postJsonGas(admin.masterHubUrl, { action: 'saveTeachers', teachers: cleaned });
-        admin.teachers = (res.teachers || cleaned).map(t => ({ ...t, _status: '✅ 已同步至總控台' }));
+        const res = await postJsonGas(admin.masterHubUrl, { action: 'saveTeachers', teachers: cleanList });
+        admin.teachers = (res.teachers || cleanList).map(t => ({ ...t, _status: '' }));
+        els.hubStatusBadge.textContent = `☁️ 已連結總控台（${admin.teachers.length} 位老師）`;
         renderTeacherAdminList();
-        showToast('✅ 已同步至學校總控台！所有 iPad 重新整理即可看到最新老師名單。');
+        showToast('✅ 已同步至學校總控台！全校 iPad 更新名單後即生效。');
       } catch (err) {
-        showToast(`❌ 同步失敗：${err.message}`, 4000);
+        showToast(`❌ 同步失敗：${err.message}`, 4500);
       }
-      els.btnSyncTeachers.disabled = false;
-      els.btnSyncTeachers.textContent = '☁️ 儲存並同步至學校總控台';
     });
 
     /* =========================================================================
-     * 分頁 2：各老師題組、學生名單與老師真人錄音（雲端雙向同步）
+     * 分頁 2：各老師題組、學生名單與真人錄音管理
      * ========================================================================= */
-    function populateContentTeacherDropdown() {
-      const validTeachers = admin.teachers.filter(t => t.name.trim() && t.webAppUrl.trim());
+    function renderContentTeacherSelector() {
+      const validTeachers = admin.teachers.filter(t => t.name && t.webAppUrl);
       if (validTeachers.length === 0) {
-        els.selectContentTeacher.innerHTML = '<option value="">（請先在分頁 1 新增並填入老師 URL）</option>';
+        els.selectContentTeacher.innerHTML = '<option value="">（尚未有已設定網址的老師）</option>';
         els.contentEditorBody.classList.add('hidden');
         els.contentLoadBanner.classList.remove('hidden');
+        els.contentLoadBanner.textContent = '請先在「1. 老師與總控網址」連結總控台，並新增至少一位已填寫 Web App URL 的老師。';
         els.btnSaveTeacherConfig.disabled = true;
         return;
       }
 
-      if (!admin.editingTeacherId || !validTeachers.some(t => t.teacherId === admin.editingTeacherId)) {
+      if (!validTeachers.some(t => t.teacherId === admin.editingTeacherId)) {
         admin.editingTeacherId = validTeachers[0].teacherId;
       }
 
       els.selectContentTeacher.innerHTML = validTeachers.map(t =>
-        `<option value="${t.teacherId}" ${t.teacherId === admin.editingTeacherId ? 'selected' : ''}>${escapeHtml(t.name)}${t.group ? `（${escapeHtml(t.group)}）` : ''}</option>`
+        `<option value="${escapeHtml(t.teacherId)}" ${t.teacherId === admin.editingTeacherId ? 'selected' : ''}>${escapeHtml(t.name)}${t.group ? `（${escapeHtml(t.group)}）` : ''}</option>`
       ).join('');
+
+      loadSelectedTeacherConfig();
     }
 
     function getEditingTeacher() {
@@ -1171,13 +1351,7 @@ function jsonResponse(obj) {
 
     async function loadSelectedTeacherConfig() {
       const teacher = getEditingTeacher();
-      if (!teacher || !teacher.webAppUrl) {
-        els.contentEditorBody.classList.add('hidden');
-        els.contentLoadBanner.classList.remove('hidden');
-        els.contentLoadBanner.textContent = '請先選擇一位已設定 Web App URL 的老師。';
-        els.btnSaveTeacherConfig.disabled = true;
-        return;
-      }
+      if (!teacher || !teacher.webAppUrl) return;
 
       els.contentEditorBody.classList.add('hidden');
       els.contentLoadBanner.classList.remove('hidden');
@@ -1186,12 +1360,27 @@ function jsonResponse(obj) {
 
       try {
         const res = await postJsonGas(teacher.webAppUrl, { action: 'getConfig' });
-        teacher._sheetUrl = res.sheetUrl || teacher._sheetUrl;
-        teacher._folderUrl = res.folderUrl || teacher._folderUrl;
+        teacher._sheetUrl = res.sheetUrl || teacher._sheetUrl || '';
+        teacher._folderUrl = res.folderUrl || teacher._folderUrl || '';
+
+        const loadedSets = Array.isArray(res.sets) && res.sets.length > 0 ? res.sets : [
+          {
+            id: genId('set'),
+            title: '生活問答練習',
+            reminderSec: 10,
+            speechRate: 0.85,
+            debounceSec: 2,
+            maxRecSec: 60,
+            questions: [
+              { id: genId('q'), text: '你今日早餐食咗啲咩呀？', audioFileId: '' },
+              { id: genId('q'), text: '你最鍾意食邊種生果呀？', audioFileId: '' }
+            ]
+          }
+        ];
 
         admin.teacherConfig = {
           students: Array.isArray(res.students) ? res.students : [],
-          sets: Array.isArray(res.sets) && res.sets.length > 0 ? res.sets : [createEmptySet('生活問答練習')]
+          sets: loadedSets
         };
         admin.editingSetId = admin.teacherConfig.sets[0].id;
 
@@ -1202,41 +1391,32 @@ function jsonResponse(obj) {
         renderStudentRoster();
         renderSetEditor();
       } catch (err) {
-        els.contentLoadBanner.textContent = `❌ 讀取「${teacher.name}」雲端設定失敗：${err.message}`;
+        els.contentLoadBanner.textContent = `❌ 讀取失敗：${err.message}（請確認該老師的 Apps Script 已更新為 v3 並部署為「所有人」）`;
       }
-    }
-
-    function createEmptySet(title) {
-      return {
-        id: genId('set'),
-        title: title || '新題組',
-        reminderSec: 10,
-        speechRate: 0.85,
-        debounceSec: 2,
-        maxRecSec: 60,
-        questions: [{ id: genId('q'), text: '', audioFileId: '' }]
-      };
     }
 
     els.selectContentTeacher.addEventListener('change', e => {
       admin.editingTeacherId = e.target.value;
       loadSelectedTeacherConfig();
     });
-    els.btnReloadTeacherConfig.addEventListener('click', () => loadSelectedTeacherConfig());
+    els.btnReloadTeacherConfig.addEventListener('click', loadSelectedTeacherConfig);
 
     function renderStudentRoster() {
       els.studentRosterList.innerHTML = '';
       if (admin.teacherConfig.students.length === 0) {
-        els.studentRosterList.innerHTML = '<span class="text-xs text-zinc-500">尚未新增學生名單（前台仍可手動輸入學生姓名）。</span>';
+        els.studentRosterList.innerHTML = '<span class="text-xs text-zinc-500">尚未加入學生名單（可於上方輸入並點擊「加入名單」）。</span>';
         return;
       }
       admin.teacherConfig.students.forEach((name, idx) => {
-        const tag = document.createElement('span');
-        tag.className = 'inline-flex items-center gap-2 bg-zinc-800 border border-zinc-700 text-white font-bold text-sm px-3.5 py-1.5 rounded-xl';
-        tag.innerHTML = `${escapeHtml(name)} <button type="button" data-idx="${idx}" class="rm-stu text-zinc-400 hover:text-red-400">✕</button>`;
-        els.studentRosterList.appendChild(tag);
+        const pill = document.createElement('span');
+        pill.className = 'inline-flex items-center gap-2 bg-zinc-800 border border-zinc-700 text-white text-sm font-bold px-3.5 py-1.5 rounded-full';
+        pill.innerHTML = `
+          <span>${escapeHtml(name)}</span>
+          <button type="button" data-idx="${idx}" class="del-student text-zinc-400 hover:text-red-400 font-extrabold">✕</button>
+        `;
+        els.studentRosterList.appendChild(pill);
       });
-      els.studentRosterList.querySelectorAll('.rm-stu').forEach(btn => {
+      els.studentRosterList.querySelectorAll('.del-student').forEach(btn => {
         btn.addEventListener('click', e => {
           admin.teacherConfig.students.splice(Number(e.currentTarget.dataset.idx), 1);
           renderStudentRoster();
@@ -1256,60 +1436,65 @@ function jsonResponse(obj) {
     });
 
     function renderSetEditor() {
-      els.selectEditSet.innerHTML = admin.teacherConfig.sets.map(s =>
-        `<option value="${s.id}" ${s.id === admin.editingSetId ? 'selected' : ''}>${escapeHtml(s.title)}（${(s.questions || []).length} 題）</option>`
+      const sets = admin.teacherConfig.sets;
+      els.selectEditSet.innerHTML = sets.map(s =>
+        `<option value="${escapeHtml(s.id)}" ${s.id === admin.editingSetId ? 'selected' : ''}>${escapeHtml(s.title || '未命名題組')}（${(s.questions || []).length} 題）</option>`
       ).join('');
 
-      const set = getEditingSet();
-      if (!set) return;
-      els.inputSetTitle.value = set.title || '';
-      els.rangeReminder.value = set.reminderSec || 10;
-      els.valReminder.textContent = set.reminderSec || 10;
-      els.rangeSpeechRate.value = set.speechRate || 0.85;
-      els.valSpeechRate.textContent = Number(set.speechRate || 0.85).toFixed(2);
-      els.rangeDebounce.value = set.debounceSec || 2;
-      els.valDebounce.textContent = set.debounceSec || 2;
-      els.rangeMaxRec.value = set.maxRecSec || 60;
-      els.valMaxRec.textContent = set.maxRecSec || 60;
+      const s = getEditingSet();
+      if (!s) return;
+
+      els.inputSetTitle.value = s.title || '';
+      els.rangeReminder.value = s.reminderSec || 10;
+      els.valReminder.textContent = s.reminderSec || 10;
+      els.rangeSpeechRate.value = s.speechRate || 0.85;
+      els.valSpeechRate.textContent = Number(s.speechRate || 0.85).toFixed(2);
+      els.rangeDebounce.value = s.debounceSec || 2;
+      els.valDebounce.textContent = s.debounceSec || 2;
+      els.rangeMaxRec.value = s.maxRecSec || 60;
+      els.valMaxRec.textContent = s.maxRecSec || 60;
 
       renderQuestionAdminList();
     }
 
     function renderQuestionAdminList() {
-      const set = getEditingSet();
-      if (!set) return;
+      const s = getEditingSet();
+      if (!s) return;
       els.questionAdminList.innerHTML = '';
 
-      set.questions.forEach((q, idx) => {
-        const isRec = admin.recordingQid === q.id;
-        const hasCloudAudio = Boolean(q.audioFileId);
-
+      (s.questions || []).forEach((q, idx) => {
+        const isRecThis = admin.recordingQid === q.id;
+        const hasAudio = Boolean(q.audioFileId);
         const card = document.createElement('div');
         card.className = 'bg-black/60 border border-zinc-800 rounded-2xl p-4 space-y-3';
         card.innerHTML = `
           <div class="flex items-center gap-2">
             <span class="bg-zinc-800 text-yellow-400 font-extrabold w-9 h-10 rounded-xl flex items-center justify-center shrink-0">${idx + 1}</span>
-            <input type="text" data-qid="${q.id}" value="${escapeHtml(q.text)}" placeholder="輸入題目文字（同時給協助成人閱讀）"
-              class="q-text flex-1 bg-zinc-950 border border-zinc-700 focus:border-yellow-400 rounded-xl px-4 py-2 text-base text-white outline-none" />
-            <button type="button" data-del="${q.id}" class="q-del bg-zinc-800 hover:bg-red-900/70 text-zinc-400 hover:text-red-300 w-10 h-10 rounded-xl font-bold shrink-0">✕</button>
+            <input type="text" data-qid="${escapeHtml(q.id)}" value="${escapeHtml(q.text)}" placeholder="輸入題目文字（同時給協助成人與系統粵語朗讀用）"
+              class="q-text flex-1 bg-zinc-950 border border-zinc-700 focus:border-yellow-400 rounded-xl px-3.5 py-2 text-base text-white outline-none" />
+            <button type="button" data-qid="${escapeHtml(q.id)}" class="q-del bg-zinc-800 hover:bg-red-900/70 text-zinc-400 hover:text-red-300 font-bold w-10 h-10 rounded-xl shrink-0">✕</button>
           </div>
           <div class="flex flex-wrap items-center justify-between gap-2 pl-0 sm:pl-11">
             <div class="flex flex-wrap items-center gap-2">
-              <button type="button" data-rec="${q.id}"
-                class="q-rec font-bold text-xs px-4 py-2 rounded-xl transition ${isRec ? 'bg-red-600 text-white animate-pulse' : 'bg-zinc-800 hover:bg-zinc-700 text-yellow-400 border border-yellow-400/50'}">
-                ${isRec ? '⏹️ 停止並上傳老師錄音' : (hasCloudAudio ? '🎙️ 重新錄製並覆蓋雲端語音' : '🎙️ 錄製老師語音 (WAV)')}
+              <button type="button" data-qid="${escapeHtml(q.id)}"
+                class="q-rec font-bold text-xs px-3.5 py-2 rounded-xl transition ${
+                  isRecThis
+                    ? 'bg-red-600 text-white animate-pulse'
+                    : 'bg-zinc-800 hover:bg-zinc-700 text-yellow-400 border border-yellow-400/50'
+                }">
+                ${isRecThis ? '⏹️ 停止並上傳老師語音' : (hasAudio ? '🎙️ 重新錄製題目語音' : '🎙️ 錄製老師語音 (WAV)')}
               </button>
-              ${hasCloudAudio ? `
-                <button type="button" data-play="${q.id}" class="q-play bg-emerald-950 hover:bg-emerald-900 text-emerald-300 border border-emerald-700 font-bold text-xs px-3.5 py-2 rounded-xl">
+              ${hasAudio ? `
+                <button type="button" data-fid="${escapeHtml(q.audioFileId)}" class="q-play bg-emerald-900/60 hover:bg-emerald-800 text-emerald-300 border border-emerald-700 font-bold text-xs px-3.5 py-2 rounded-xl">
                   ▶️ 試聽雲端錄音
                 </button>
-                <button type="button" data-clear="${q.id}" class="q-clear bg-zinc-800 hover:bg-zinc-700 text-zinc-400 hover:text-red-300 font-bold text-xs px-3 py-2 rounded-xl">
-                  🗑️ 移除錄音
+                <button type="button" data-qid="${escapeHtml(q.id)}" class="q-clear-audio bg-zinc-800 hover:bg-zinc-700 text-zinc-400 hover:text-red-300 font-bold text-xs px-3 py-2 rounded-xl">
+                  🗑️ 清除錄音
                 </button>
               ` : ''}
             </div>
-            <span class="text-xs font-bold ${hasCloudAudio ? 'text-emerald-400' : 'text-zinc-500'}">
-              ${hasCloudAudio ? '☁️ 已連結雲端老師錄音（全校 iPad 同步）' : '目前使用系統語音（TTS）'}
+            <span class="text-xs font-bold ${hasAudio ? 'text-emerald-400' : 'text-zinc-500'}">
+              ${hasAudio ? '✅ 已上傳老師真人語音（全校 iPad 同步）' : '使用系統粵語語音'}
             </span>
           </div>
         `;
@@ -1318,89 +1503,106 @@ function jsonResponse(obj) {
 
       els.questionAdminList.querySelectorAll('.q-text').forEach(inp => {
         inp.addEventListener('input', e => {
-          const q = set.questions.find(item => item.id === e.target.dataset.qid);
+          const q = s.questions.find(item => item.id === e.target.dataset.qid);
           if (q) q.text = e.target.value;
         });
       });
 
       els.questionAdminList.querySelectorAll('.q-del').forEach(btn => {
         btn.addEventListener('click', e => {
-          if (set.questions.length <= 1) { showToast('每個題組至少需保留 1 題'); return; }
-          set.questions = set.questions.filter(q => q.id !== e.currentTarget.dataset.del);
+          if (s.questions.length <= 1) {
+            showToast('每個題組至少需保留 1 題！');
+            return;
+          }
+          s.questions = s.questions.filter(item => item.id !== e.currentTarget.dataset.qid);
           renderSetEditor();
         });
       });
 
       els.questionAdminList.querySelectorAll('.q-rec').forEach(btn => {
-        btn.addEventListener('click', e => toggleTeacherPromptRecording(e.currentTarget.dataset.rec));
+        btn.addEventListener('click', e => handleTeacherVoiceRecord(e.currentTarget.dataset.qid));
       });
 
       els.questionAdminList.querySelectorAll('.q-play').forEach(btn => {
-        btn.addEventListener('click', async e => {
-          const q = set.questions.find(item => item.id === e.currentTarget.dataset.play);
-          if (!q || !q.audioFileId) return;
-          await playCloudTeacherAudio(q.audioFileId);
-        });
+        btn.addEventListener('click', e => playCloudTeacherAudio(e.currentTarget.dataset.fid));
       });
 
-      els.questionAdminList.querySelectorAll('.q-clear').forEach(btn => {
+      els.questionAdminList.querySelectorAll('.q-clear-audio').forEach(btn => {
         btn.addEventListener('click', e => {
-          const q = set.questions.find(item => item.id === e.currentTarget.dataset.clear);
+          const q = s.questions.find(item => item.id === e.currentTarget.dataset.qid);
           if (q) {
             q.audioFileId = '';
             renderQuestionAdminList();
-            showToast('已移除此題錄音連結，請記得點擊右上角「儲存並同步」。');
+            showToast('已清除該題老師錄音，記得點擊右上角「儲存並同步至全校 iPad」。');
           }
         });
       });
     }
 
-    async function toggleTeacherPromptRecording(qid) {
+    async function handleTeacherVoiceRecord(qid) {
       const teacher = getEditingTeacher();
-      const set = getEditingSet();
-      const q = set && set.questions.find(item => item.id === qid);
+      const s = getEditingSet();
+      const q = s && s.questions.find(item => item.id === qid);
       if (!teacher || !q) return;
 
+      // 若正在錄製這一題 -> 停止並上傳
       if (admin.recordingQid === qid) {
-        const blob = AdminWavRecorder.stop();
         admin.recordingQid = null;
         renderQuestionAdminList();
-
-        if (!blob) { showToast('未收到麥克風聲音，請再試一次。'); return; }
-        showToast('⏳ 正在將老師錄音上傳至 Google Drive…', 4000);
+        const wavBlob = AdminWavRecorder.stopAndBuildWav();
+        if (!wavBlob) {
+          showToast('未擷取到聲音，請再試一次。');
+          return;
+        }
+        showToast('☁️ 正在上傳老師 WAV 語音至 Google Drive…', 4000);
         try {
-          const base64 = await blobToBase64(blob);
-          const safeTitle = (set.title || 'quiz').replace(/[\\/:*?"<>|]/g, '_');
+          const b64 = await blobToBase64(wavBlob);
+          const fileName = `prompt_${q.id}_${Date.now()}.wav`;
           const res = await postJsonGas(teacher.webAppUrl, {
             action: 'uploadTeacherAudio',
-            fileName: `${safeTitle}_${qid}.wav`,
+            fileName,
             mimeType: 'audio/wav',
-            audioBase64: base64
+            audioBase64: b64
           });
           q.audioFileId = res.fileId;
-          admin.localAudioUrls.set(res.fileId, URL.createObjectURL(blob));
+          admin.localAudioUrls.set(res.fileId, URL.createObjectURL(wavBlob));
           renderQuestionAdminList();
-          showToast('✅ 老師錄音已上傳！別忘了點右上角「儲存並同步至全校 iPad」。', 4000);
+          showToast('✅ 老師語音已上傳！請點擊「☁️ 儲存並同步至全校 iPad」完成套用。', 4000);
         } catch (err) {
-          showToast(`❌ 老師錄音上傳失敗：${err.message}`, 4000);
+          showToast(`❌ 上傳老師語音失敗：${err.message}`, 4500);
         }
         return;
       }
 
-      if (admin.recordingQid) AdminWavRecorder.abort();
+      // 若正在錄別題先停止
+      if (admin.recordingQid) {
+        AdminWavRecorder.cleanup();
+        admin.recordingQid = null;
+      }
 
+      // 在點擊手勢內同步請求麥克風
+      const micPromise = AdminWavRecorder.startSyncRequest();
       try {
-        await AdminWavRecorder.start();
+        const stream = await micPromise;
+        await AdminWavRecorder.attachStream(stream);
         admin.recordingQid = qid;
         renderQuestionAdminList();
-        showToast('🎙️ 正在錄製老師題目語音，唸完請再點一次按鈕停止並上傳。');
+        showToast('🎙️ 正在錄製題目語音，唸完後請再點一次停止按鈕。');
       } catch (err) {
-        showToast(`無法啟動麥克風（${err.name || ''}）：${err.message}`, 4500);
+        showToast(`無法啟動麥克風：${err.message}`, 4500);
       }
     }
 
     async function playCloudTeacherAudio(fileId) {
       const teacher = getEditingTeacher();
+
+      // 在點擊手勢內同步解鎖 AudioContext，確保 fetch 後在 iPad Safari 也能發聲
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) {
+        if (!admin.audioCtx || admin.audioCtx.state === 'closed') admin.audioCtx = new AudioCtx();
+        if (admin.audioCtx.state !== 'running') admin.audioCtx.resume().catch(() => {});
+      }
+
       let url = admin.localAudioUrls.get(fileId);
       if (!url && teacher && teacher.webAppUrl) {
         showToast('⏳ 正在從雲端讀取錄音檔…', 2000);
@@ -1415,6 +1617,18 @@ function jsonResponse(obj) {
         }
       }
       if (url) {
+        try {
+          if (admin.audioCtx) {
+            const resp = await fetch(url);
+            const arrBuf = await resp.arrayBuffer();
+            const audioBuf = await admin.audioCtx.decodeAudioData(arrBuf);
+            const src = admin.audioCtx.createBufferSource();
+            src.buffer = audioBuf;
+            src.connect(admin.audioCtx.destination);
+            src.start(0);
+            return;
+          }
+        } catch (e) {}
         const audio = new Audio(url);
         audio.play().catch(() => showToast('播放失敗，請重試。'));
       }
@@ -1423,22 +1637,50 @@ function jsonResponse(obj) {
     els.selectEditSet.addEventListener('change', e => { admin.editingSetId = e.target.value; renderSetEditor(); });
     els.inputSetTitle.addEventListener('input', e => {
       const s = getEditingSet();
-      if (s) { s.title = e.target.value; els.selectEditSet.options[els.selectEditSet.selectedIndex].text = `${s.title}（${s.questions.length} 題）`; }
+      if (s) {
+        s.title = e.target.value;
+        const opt = els.selectEditSet.options[els.selectEditSet.selectedIndex];
+        if (opt) opt.text = `${s.title || '未命名題組'}（${s.questions.length} 題）`;
+      }
     });
-    els.rangeReminder.addEventListener('input', e => { const s = getEditingSet(); if (s) s.reminderSec = Number(e.target.value); els.valReminder.textContent = e.target.value; });
-    els.rangeSpeechRate.addEventListener('input', e => { const s = getEditingSet(); if (s) s.speechRate = Number(e.target.value); els.valSpeechRate.textContent = Number(e.target.value).toFixed(2); });
-    els.rangeDebounce.addEventListener('input', e => { const s = getEditingSet(); if (s) s.debounceSec = Number(e.target.value); els.valDebounce.textContent = e.target.value; });
-    els.rangeMaxRec.addEventListener('input', e => { const s = getEditingSet(); if (s) s.maxRecSec = Number(e.target.value); els.valMaxRec.textContent = e.target.value; });
+    els.rangeReminder.addEventListener('input', e => {
+      const s = getEditingSet(); if (s) s.reminderSec = Number(e.target.value);
+      els.valReminder.textContent = e.target.value;
+    });
+    els.rangeSpeechRate.addEventListener('input', e => {
+      const s = getEditingSet(); if (s) s.speechRate = Number(e.target.value);
+      els.valSpeechRate.textContent = Number(e.target.value).toFixed(2);
+    });
+    els.rangeDebounce.addEventListener('input', e => {
+      const s = getEditingSet(); if (s) s.debounceSec = Number(e.target.value);
+      els.valDebounce.textContent = e.target.value;
+    });
+    els.rangeMaxRec.addEventListener('input', e => {
+      const s = getEditingSet(); if (s) s.maxRecSec = Number(e.target.value);
+      els.valMaxRec.textContent = e.target.value;
+    });
 
     els.btnNewSet.addEventListener('click', () => {
-      const s = createEmptySet(`新題組 ${admin.teacherConfig.sets.length + 1}`);
-      admin.teacherConfig.sets.push(s);
-      admin.editingSetId = s.id;
+      const ns = {
+        id: genId('set'),
+        title: `新題組 ${admin.teacherConfig.sets.length + 1}`,
+        reminderSec: 10,
+        speechRate: 0.85,
+        debounceSec: 2,
+        maxRecSec: 60,
+        questions: [{ id: genId('q'), text: '', audioFileId: '' }]
+      };
+      admin.teacherConfig.sets.push(ns);
+      admin.editingSetId = ns.id;
       renderSetEditor();
+      els.inputSetTitle.focus();
     });
 
     els.btnDeleteSet.addEventListener('click', () => {
-      if (admin.teacherConfig.sets.length <= 1) { showToast('至少須保留 1 個題組'); return; }
+      if (admin.teacherConfig.sets.length <= 1) {
+        showToast('至少需保留 1 個題組！');
+        return;
+      }
       const s = getEditingSet();
       showConfirm('刪除題組', `確定要刪除題組「${s.title}」嗎？`, () => {
         admin.teacherConfig.sets = admin.teacherConfig.sets.filter(item => item.id !== s.id);
@@ -1454,109 +1696,220 @@ function jsonResponse(obj) {
       renderSetEditor();
     });
 
-    els.btnCopyParentSetLink.addEventListener('click', () => {
-      const teacher = getEditingTeacher();
-      const set = getEditingSet();
-      if (!teacher || !set) return;
-      const url = buildFrontendUrl({ teacher: teacher.name, set: set.title });
-      copyTextToClipboard(url, `🔗 已複製「${teacher.name} - ${set.title}」的家長直連練習網址！`);
-    });
-
     els.btnSaveTeacherConfig.addEventListener('click', async () => {
       const teacher = getEditingTeacher();
       if (!teacher || !teacher.webAppUrl) return;
-      els.btnSaveTeacherConfig.disabled = true;
-      els.btnSaveTeacherConfig.textContent = '⏳ 雲端同步中…';
+      showToast('☁️ 正在同步題組與學生名單至雲端…', 3000);
       try {
         await postJsonGas(teacher.webAppUrl, {
           action: 'saveConfig',
           students: admin.teacherConfig.students,
           sets: admin.teacherConfig.sets
         });
-        showToast(`✅ 「${teacher.name}」的題組、學生名單與錄音已同步！所有 iPad 立即生效。`, 3500);
+        showToast(`✅ 「${teacher.name}」的題組與錄音已同步至全校 iPad！`, 3800);
       } catch (err) {
-        showToast(`❌ 同步失敗：${err.message}`, 4000);
+        showToast(`❌ 同步失敗：${err.message}`, 4500);
       }
-      els.btnSaveTeacherConfig.disabled = false;
-      els.btnSaveTeacherConfig.textContent = '☁️ 儲存並同步至全校 iPad';
     });
 
     /* =========================================================================
-     * 分頁 3：各老師批改與 Google Sheets 彙整表捷徑
+     * 家長練習直連網址產生器（鎖定老師 + 題組 + 學生姓名 -> 直連學生前台 index.html）
      * ========================================================================= */
-    function renderRecordsTab() {
-      const validTeachers = admin.teachers.filter(t => t.name.trim() && t.webAppUrl.trim());
-      if (validTeachers.length === 0) {
-        els.recordsTeacherGrid.innerHTML = '<div class="col-span-full text-center text-zinc-500 py-8">請先於分頁 1 連結總控台並設定老師網址。</div>';
+    function openParentLinkModal() {
+      const teacher = getEditingTeacher();
+      const set = getEditingSet();
+      if (!teacher || !set) {
+        showToast('請先選擇老師與題組！');
         return;
       }
 
+      els.modalLockedTeacher.textContent = `${teacher.name}${teacher.group ? `（${teacher.group}）` : ''}`;
+      els.modalLockedSet.textContent = `${set.title || '未命名題組'}（${(set.questions || []).length} 題）`;
+      els.inputDirectBaseUrl.value = getPreferredFrontendBaseUrl();
+
+      // 渲染該老師的學生名單快捷按鈕
+      els.modalStudentPills.innerHTML = '';
+      const students = admin.teacherConfig.students || [];
+      if (students.length > 0) {
+        students.forEach(name => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.textContent = name;
+          btn.className = 'student-pick-pill bg-zinc-800 hover:bg-sky-500 hover:text-black border border-zinc-600 text-white font-bold text-sm px-3.5 py-1.5 rounded-full transition';
+          btn.addEventListener('click', () => {
+            els.inputDirectStudent.value = name;
+            highlightSelectedModalPill(name);
+            refreshGeneratedDirectUrl();
+          });
+          els.modalStudentPills.appendChild(btn);
+        });
+        // 預設帶入第一位學生（方便老師直接點選或切換）
+        if (!els.inputDirectStudent.value.trim()) {
+          els.inputDirectStudent.value = students[0];
+        }
+        highlightSelectedModalPill(els.inputDirectStudent.value.trim());
+      } else {
+        els.modalStudentPills.innerHTML = '<span class="text-xs text-zinc-500">（尚未建立學生名單，可直接於下方輸入學生姓名）</span>';
+      }
+
+      refreshGeneratedDirectUrl();
+      els.parentLinkModal.classList.remove('hidden');
+    }
+
+    function highlightSelectedModalPill(selectedName) {
+      els.modalStudentPills.querySelectorAll('.student-pick-pill').forEach(btn => {
+        const active = btn.textContent === selectedName;
+        btn.className = active
+          ? 'student-pick-pill bg-sky-400 text-black border border-white font-extrabold text-sm px-3.5 py-1.5 rounded-full transition'
+          : 'student-pick-pill bg-zinc-800 hover:bg-sky-500 hover:text-black border border-zinc-600 text-white font-bold text-sm px-3.5 py-1.5 rounded-full transition';
+      });
+    }
+
+    function refreshGeneratedDirectUrl() {
+      const teacher = getEditingTeacher();
+      const set = getEditingSet();
+      if (!teacher || !set) return;
+
+      const baseUrl = els.inputDirectBaseUrl.value.trim() || computeDefaultFrontendBaseUrl();
+      const studentName = els.inputDirectStudent.value.trim();
+
+      // 檢查基礎網址是否誤填為 admin.html 或非 http/https
+      const looksSuspicious = /admin\.html/i.test(baseUrl) || (!/^https?:\/\//i.test(baseUrl));
+      els.directBaseUrlWarning.classList.toggle('hidden', !looksSuspicious);
+
+      const finalUrl = buildFrontendUrl({
+        teacher: teacher.teacherId,
+        set: set.id,
+        student: studentName,
+        direct: '1'
+      }, baseUrl);
+
+      els.previewDirectUrl.value = finalUrl;
+      els.btnTestDirectUrl.href = finalUrl;
+    }
+
+    els.btnCopyParentSetLink.addEventListener('click', openParentLinkModal);
+    els.btnCloseParentModal.addEventListener('click', () => els.parentLinkModal.classList.add('hidden'));
+    els.inputDirectStudent.addEventListener('input', () => {
+      highlightSelectedModalPill(els.inputDirectStudent.value.trim());
+      refreshGeneratedDirectUrl();
+    });
+    els.inputDirectBaseUrl.addEventListener('input', () => {
+      const val = els.inputDirectBaseUrl.value.trim();
+      if (val && /^https?:\/\//i.test(val) && !/admin\.html/i.test(val)) {
+        safeSetStorage(STORAGE_KEY_FRONTEND_BASE, val);
+        updateHeaderFrontendLink();
+      }
+      refreshGeneratedDirectUrl();
+    });
+    els.btnResetBaseUrl.addEventListener('click', () => {
+      const def = computeDefaultFrontendBaseUrl();
+      els.inputDirectBaseUrl.value = def;
+      safeSetStorage(STORAGE_KEY_FRONTEND_BASE, '');
+      updateHeaderFrontendLink();
+      refreshGeneratedDirectUrl();
+    });
+    els.btnCopyGeneratedDirectUrl.addEventListener('click', () => {
+      const url = els.previewDirectUrl.value.trim();
+      const stu = els.inputDirectStudent.value.trim();
+      copyTextToClipboard(
+        url,
+        stu
+          ? `🔗 已複製「${stu}」的專屬練習直連網址！點開即可直接開始測驗。`
+          : '🔗 已複製家長練習直連網址！'
+      );
+    });
+
+    /* =========================================================================
+     * 分頁 3：各老師批改與 Google Sheets 彙整表
+     * ========================================================================= */
+    function renderRecordsTab() {
       els.recordsTeacherGrid.innerHTML = '';
-      validTeachers.forEach(t => {
+      const validTeachers = admin.teachers.filter(t => t.name && t.webAppUrl);
+      if (validTeachers.length === 0) {
+        els.recordsTeacherGrid.innerHTML = '<div class="text-zinc-400 text-sm col-span-2">請先於分頁 1 連結總控台並設定老師資料。</div>';
+        return;
+      }
+
+      validTeachers.forEach((t, idx) => {
         const card = document.createElement('div');
         card.className = 'bg-black/60 border border-zinc-800 rounded-2xl p-5 flex flex-col justify-between gap-4';
         card.innerHTML = `
           <div>
-            <div class="text-xl font-extrabold text-white">👩‍🏫 ${escapeHtml(t.name)}</div>
-            <div class="text-xs text-zinc-400 mt-1">${escapeHtml(t.group || '一般班別')}</div>
+            <div class="text-lg font-extrabold text-white">${escapeHtml(t.name)} <span class="text-xs text-zinc-400 font-normal">${escapeHtml(t.group || '')}</span></div>
+            <div id="recInfo_${idx}" class="text-xs text-zinc-400 mt-1">點擊下方按鈕取得最新 Google Sheets 彙整表與 Google Drive 資料夾連結</div>
           </div>
           <div class="flex flex-wrap gap-2">
-            ${t._sheetUrl ? `
-              <a href="${t._sheetUrl}" target="_blank" rel="noopener noreferrer" class="bg-emerald-500 hover:bg-emerald-400 text-black font-extrabold text-sm px-4 py-2.5 rounded-xl">
-                📊 開啟錄音彙整試算表 ↗
-              </a>
-              <a href="${t._folderUrl}" target="_blank" rel="noopener noreferrer" class="bg-zinc-800 hover:bg-zinc-700 text-white font-bold text-sm px-4 py-2.5 rounded-xl">
-                📁 開啟 Drive 錄音資料夾 ↗
-              </a>
-            ` : `
-              <button type="button" data-tid="${t.teacherId}" class="btn-fetch-links bg-yellow-400 hover:bg-yellow-300 text-black font-extrabold text-sm px-4 py-2.5 rounded-xl">
-                🔍 取得試算表與資料夾連結
-              </button>
-            `}
+            <button type="button" data-idx="${idx}" class="btn-fetch-sheet bg-yellow-400 hover:bg-yellow-300 text-black font-extrabold text-xs px-4 py-2.5 rounded-xl">
+              🔍 檢查並取得試算表連結
+            </button>
+            <a id="recSheetLink_${idx}" href="${escapeHtml(t._sheetUrl || '#')}" target="_blank" rel="noopener noreferrer"
+              class="${t._sheetUrl ? '' : 'hidden'} bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs px-4 py-2.5 rounded-xl">
+              📊 開啟 Google Sheets ↗
+            </a>
+            <a id="recFolderLink_${idx}" href="${escapeHtml(t._folderUrl || '#')}" target="_blank" rel="noopener noreferrer"
+              class="${t._folderUrl ? '' : 'hidden'} bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-600 font-bold text-xs px-4 py-2.5 rounded-xl">
+              📁 開啟 Google Drive ↗
+            </a>
           </div>
         `;
         els.recordsTeacherGrid.appendChild(card);
       });
 
-      els.recordsTeacherGrid.querySelectorAll('.btn-fetch-links').forEach(btn => {
+      els.recordsTeacherGrid.querySelectorAll('.btn-fetch-sheet').forEach(btn => {
         btn.addEventListener('click', async e => {
-          const t = admin.teachers.find(item => item.teacherId === e.currentTarget.dataset.tid);
-          if (!t) return;
-          e.currentTarget.textContent = '⏳ 查詢中…';
+          const i = Number(e.currentTarget.dataset.idx);
+          const t = validTeachers[i];
+          const infoEl = document.getElementById(`recInfo_${i}`);
+          infoEl.textContent = '⏳ 連線查詢中…';
           try {
             const res = await postJsonGas(t.webAppUrl, { action: 'ping' });
             t._sheetUrl = res.sheetUrl || '';
             t._folderUrl = res.folderUrl || '';
-            renderRecordsTab();
+            infoEl.textContent = '✅ 已取得最新雲端連結！';
+            infoEl.className = 'text-xs text-emerald-400 mt-1 font-bold';
+            if (t._sheetUrl) {
+              const a = document.getElementById(`recSheetLink_${i}`);
+              a.href = t._sheetUrl;
+              a.classList.remove('hidden');
+            }
+            if (t._folderUrl) {
+              const f = document.getElementById(`recFolderLink_${i}`);
+              f.href = t._folderUrl;
+              f.classList.remove('hidden');
+            }
           } catch (err) {
-            showToast(`查詢失敗：${err.message}`);
-            renderRecordsTab();
+            infoEl.textContent = `❌ 查詢失敗：${err.message}`;
+            infoEl.className = 'text-xs text-red-400 mt-1 font-bold';
           }
         });
       });
     }
 
     /* =========================================================================
-     * 分頁 4：複製 Apps Script 程式碼與初始化
+     * 分頁 4：程式碼複製與頁面初始化
      * ========================================================================= */
-    els.btnCopyMasterGas.addEventListener('click', () => copyTextToClipboard(MASTER_HUB_GAS_CODE, '📋 已複製「學校總控台」Apps Script 程式碼！'));
-    els.btnCopyTeacherGas.addEventListener('click', () => copyTextToClipboard(TEACHER_V3_GAS_CODE, '📋 已複製「各老師專屬 v3」Apps Script 程式碼！'));
+    els.btnCopyMasterGas.addEventListener('click', () => {
+      copyTextToClipboard(MASTER_HUB_GAS_CODE, '📋 已複製「程式碼 A：學校總控台 Apps Script」！');
+    });
+    els.btnCopyTeacherGas.addEventListener('click', () => {
+      copyTextToClipboard(TEACHER_V3_GAS_CODE, '📋 已複製「程式碼 B：各老師專屬 Apps Script v3」！');
+    });
 
     window.onload = () => {
       els.masterGasPreview.textContent = MASTER_HUB_GAS_CODE;
       els.teacherGasPreview.textContent = TEACHER_V3_GAS_CODE;
 
       const params = new URLSearchParams(window.location.search);
-      const savedHub = params.get('hub') || DEFAULT_MASTER_HUB_URL.trim() || localStorage.getItem(STORAGE_KEY_HUB) || '';
+      const savedHub = (params.get('hub') || DEFAULT_MASTER_HUB_URL || safeGetStorage(STORAGE_KEY_HUB) || '').trim();
       els.inputMasterHubUrl.value = savedHub;
 
+      updateHeaderFrontendLink();
+      renderTeacherAdminList();
+
       if (savedHub) {
-        connectMasterHub(savedHub);
-      } else {
-        admin.teachers = [{ teacherId: genId('t'), name: '', group: '', webAppUrl: '', enabled: true, _status: '' }];
-        renderTeacherAdminList();
+        connectMasterHub(savedHub, false);
       }
-      updateHubUI();
     };
   </script>
 </body>
