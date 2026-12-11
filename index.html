@@ -325,16 +325,15 @@
     // =========================================================================
     // 🏫 學校管理員設定區：貼上「學校總控台 Web App URL」後，後台開啟即自動連線
     // =========================================================================
-    const DEFAULT_MASTER_HUB_URL = 'https://script.google.com/macros/s/AKfycbzRpFapbp5qgSSb3wCQcSx6vNJR9REGL-EDlMYFoEvyFohfpuW8x6Fk_dIyg9rCI-U4/exec';
+    const DEFAULT_MASTER_HUB_URL = '';
 
     const STORAGE_KEY_HUB = 'sen_quiz_master_hub_url_v3';
 
     const admin = {
       masterHubUrl: '',
       masterSheetUrl: '',
-      teachers: [], // { teacherId, name, group, webAppUrl, enabled, _status, _sheetUrl, _folderUrl }
+      teachers: [],
 
-      // 分頁 2 編輯中的老師資料
       editingTeacherId: '',
       teacherConfig: {
         students: [],
@@ -342,10 +341,9 @@
       },
       editingSetId: '',
 
-      // 老師錄音狀態（使用與前台相同的 16kHz WAV 錄音引擎）
       audioCtx: null,
       recordingQid: null,
-      localAudioUrls: new Map() // audioFileId -> blobUrl
+      localAudioUrls: new Map()
     };
 
     const els = {
@@ -410,9 +408,6 @@
       teacherGasPreview: document.getElementById('teacherGasPreview')
     };
 
-    /* =========================================================================
-     * 兩份 Google Apps Script 程式碼範本（總控台 + 老師端 v3）
-     * ========================================================================= */
     const MASTER_HUB_GAS_CODE = `// 【程式碼 A】單鍵語音問答平台 — 學校總控台 Apps Script（全校只需部署 1 次）
 // 功能：集中儲存各老師姓名、組別與獨立 Web App URL，供全校 iPad 前台與後台即時同步。
 
@@ -541,7 +536,6 @@ function doPost(e) {
     var rootFolder = getOrCreateFolder(DriveApp.getRootFolder(), data.rootFolderName || ROOT_FOLDER_NAME);
     var wb = getOrCreateWorkbook(rootFolder, SUMMARY_SHEET_NAME);
 
-    // 1. 測試連線
     if (action === 'ping') {
       return jsonResponse({
         ok: true,
@@ -551,7 +545,6 @@ function doPost(e) {
       });
     }
 
-    // 2. 讀取該老師的題組與學生名單
     if (action === 'getConfig') {
       var cfg = readTeacherConfig(wb.configSheet);
       return jsonResponse({
@@ -563,7 +556,6 @@ function doPost(e) {
       });
     }
 
-    // 3. 儲存該老師的題組與學生名單
     if (action === 'saveConfig') {
       writeTeacherConfig(wb.configSheet, data.students || [], data.sets || []);
       return jsonResponse({
@@ -573,7 +565,6 @@ function doPost(e) {
       });
     }
 
-    // 4. 上傳老師真人題目錄音（WAV）
     if (action === 'uploadTeacherAudio') {
       var audioFolder = getOrCreateFolder(rootFolder, TEACHER_AUDIO_FOLDER);
       var tBytes = Utilities.base64Decode(data.audioBase64);
@@ -588,7 +579,6 @@ function doPost(e) {
       });
     }
 
-    // 5. 讀取老師真人題目錄音（回傳 Base64 供 iPad 轉存快取播放）
     if (action === 'getTeacherAudio') {
       var file = DriveApp.getFileById(data.fileId);
       var blob = file.getBlob();
@@ -600,7 +590,6 @@ function doPost(e) {
       });
     }
 
-    // 6. 上傳學生作答錄音（WAV）並寫入批改彙整表
     if (action === 'upload') {
       var tz = Session.getScriptTimeZone();
       var dateStr = Utilities.formatDate(new Date(), tz, 'yyyyMMdd');
@@ -655,7 +644,6 @@ function getOrCreateWorkbook(folder, name) {
     DriveApp.getFileById(ss.getId()).moveTo(folder);
   }
 
-  // 分頁 1：學生錄音紀錄
   var recordSheet = ss.getSheetByName('錄音紀錄') || ss.getSheets()[0];
   if (recordSheet.getName() !== '錄音紀錄') recordSheet.setName('錄音紀錄');
   if (recordSheet.getLastRow() === 0) {
@@ -667,7 +655,6 @@ function getOrCreateWorkbook(folder, name) {
     recordSheet.getRange('A1:I1').setFontWeight('bold').setBackground('#fde047');
   }
 
-  // 分頁 2：題組與學生名單設定
   var configSheet = ss.getSheetByName('題組與設定');
   if (!configSheet) {
     configSheet = ss.insertSheet('題組與設定');
@@ -808,7 +795,7 @@ function jsonResponse(obj) {
       return data;
     }
 
-    // 與前台一致的高相容 16kHz PCM WAV 錄音器
+    // 與前台一致的高相容 16kHz PCM WAV 錄音器（同步於點擊手勢內先請求麥克風）
     const AdminWavRecorder = {
       isRecording: false,
       stream: null,
@@ -821,11 +808,16 @@ function jsonResponse(obj) {
 
       async start() {
         this.abort();
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          throw new Error('瀏覽器不支援麥克風 API（請確認使用 HTTPS 連線與 Safari）');
+        }
+        // 必須在任何 await 之前同步呼叫 getUserMedia
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (!admin.audioCtx || admin.audioCtx.state === 'closed') admin.audioCtx = new AudioCtx();
         if (admin.audioCtx.state !== 'running') await admin.audioCtx.resume();
 
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         this.stream = stream;
         this.sampleRate = admin.audioCtx.sampleRate || 48000;
         this.chunks = [];
@@ -866,7 +858,6 @@ function jsonResponse(obj) {
         let off = 0;
         for (const c of chunks) { merged.set(c, off); off += c.length; }
 
-        // 降採樣至 16kHz WAV
         const targetRate = 16000;
         const ratio = rate / targetRate;
         const outLen = Math.round(merged.length / ratio);
@@ -1233,7 +1224,6 @@ function jsonResponse(obj) {
     });
     els.btnReloadTeacherConfig.addEventListener('click', () => loadSelectedTeacherConfig());
 
-    // 學生名單編輯
     function renderStudentRoster() {
       els.studentRosterList.innerHTML = '';
       if (admin.teacherConfig.students.length === 0) {
@@ -1265,7 +1255,6 @@ function jsonResponse(obj) {
       renderStudentRoster();
     });
 
-    // 題組與題目渲染
     function renderSetEditor() {
       els.selectEditSet.innerHTML = admin.teacherConfig.sets.map(s =>
         `<option value="${s.id}" ${s.id === admin.editingSetId ? 'selected' : ''}>${escapeHtml(s.title)}（${(s.questions || []).length} 題）</option>`
@@ -1373,7 +1362,6 @@ function jsonResponse(obj) {
       if (!teacher || !q) return;
 
       if (admin.recordingQid === qid) {
-        // 停止錄音並直接上傳 WAV 至該老師 Google Drive
         const blob = AdminWavRecorder.stop();
         admin.recordingQid = null;
         renderQuestionAdminList();
@@ -1407,7 +1395,7 @@ function jsonResponse(obj) {
         renderQuestionAdminList();
         showToast('🎙️ 正在錄製老師題目語音，唸完請再點一次按鈕停止並上傳。');
       } catch (err) {
-        showToast(`無法啟動麥克風：${err.message}`);
+        showToast(`無法啟動麥克風（${err.name || ''}）：${err.message}`, 4500);
       }
     }
 
