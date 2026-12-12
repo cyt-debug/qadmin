@@ -941,7 +941,8 @@ function jsonResponse(obj) {
         const source = admin.audioCtx.createMediaStreamSource(stream);
         const processor = admin.audioCtx.createScriptProcessor(4096, 1, 1);
         const silentGain = admin.audioCtx.createGain();
-        silentGain.gain.value = 0;
+        // 使用極微弱非零增益（-100dB），避免瀏覽器音訊圖優化器將零增益節點清零為無聲
+        silentGain.gain.value = 0.00001;
 
         processor.onaudioprocess = e => {
           if (!this.isRecording) return;
