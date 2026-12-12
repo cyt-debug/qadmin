@@ -1527,7 +1527,7 @@ function jsonResponse(obj) {
       }
       requireAdminPin(
         '解鎖修改學校總控台網址',
-        '修改學校總控台連線會影響全校 iPad，請輸入管理員 PIN 碼（0000）以解鎖編輯。',
+        '修改學校總控台連線會影響全校 iPad，請輸入管理員 PIN 碼以解鎖編輯。',
         () => {
           setHubInputLocked(false);
           els.inputMasterHubUrl.focus();
@@ -1697,7 +1697,7 @@ function jsonResponse(obj) {
           if (!t) return;
           requireAdminPin(
             '移除老師確認（需管理員 PIN）',
-            `確定要從總表移除「${t.name || '未命名老師'}」嗎？請輸入管理員 PIN 碼（0000）以防誤刪同事資料。`,
+            `確定要從總表移除「${t.name || '未命名老師'}」嗎？請輸入管理員 PIN 碼以移除資料。`,
             () => {
               admin.teachers.splice(i, 1);
               setTeachersDirty(true);
