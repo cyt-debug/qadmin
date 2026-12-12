@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>單鍵語音問答平台 — 老師與學校管理後台</title>
+  <title>語音問答平台 — 老師與學校管理後台</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     // 防誤入保護：若網址帶有學生直連參數（direct=1 或 mode=student），立即自動跳轉至學生前台 index.html
@@ -164,7 +164,7 @@
             ⚠️ 尚有未同步變更
           </span>
         </div>
-        <h1 class="text-2xl sm:text-3xl font-extrabold text-white">單鍵語音問答平台 — 老師管理後台</h1>
+        <h1 class="text-2xl sm:text-3xl font-extrabold text-white">語音問答平台 — 老師管理後台</h1>
         <p class="text-zinc-400 text-sm mt-1">集中管理各老師的 Google Drive 網址、題組與真人錄音；同步後所有 iPad 前台立即生效</p>
       </div>
 
@@ -730,10 +730,10 @@
       teacherGasPreview: document.getElementById('teacherGasPreview')
     };
 
-    const MASTER_HUB_GAS_CODE = `// 【程式碼 A】單鍵語音問答平台 — 學校總控台 Apps Script（全校只需部署 1 次）
+    const MASTER_HUB_GAS_CODE = `// 【程式碼 A】語音問答平台 — 學校總控台 Apps Script（全校只需部署 1 次）
 // 功能：集中儲存各老師姓名、組別與獨立 Web App URL，供全校 iPad 前台與後台即時同步。
 
-var HUB_FOLDER_NAME = '單鍵問答_學校總控台';
+var HUB_FOLDER_NAME = '問答_學校總控台';
 var HUB_SHEET_NAME = '老師雲端網址總表';
 
 function doGet() {
@@ -837,7 +837,7 @@ function jsonResponse(obj) {
     .setMimeType(ContentService.MimeType.JSON);
 }`;
 
-    const TEACHER_V3_GAS_CODE = `// 【程式碼 B】單鍵語音問答平台 — 各老師專屬後端 Apps Script v3
+    const TEACHER_V3_GAS_CODE = `// 【程式碼 B】語音問答平台 — 各老師專屬後端 Apps Script v3
 // 功能：
 // 1. 接收學生 WAV 錄音檔 -> 自動建立 [日期_題目主題]/[學生姓名] 資料夾並記錄於 Google Sheets
 // 2. 雲端同步該老師的題組設定與學生名單（跨所有 iPad 即時讀取，並在 Google Sheets「題組與設定」自動保留版本紀錄）
