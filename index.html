@@ -1590,17 +1590,12 @@ function jsonResponse(obj) {
         card.className = 'bg-black/60 border border-zinc-800 rounded-2xl p-4 space-y-3';
         card.innerHTML = `
           <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
-            <div class="md:col-span-3">
+            <div class="md:col-span-4">
               <label class="block text-xs text-zinc-400 mb-1">老師姓名</label>
               <input type="text" data-idx="${idx}" data-field="name" value="${escapeHtml(t.name)}" placeholder="例如：陳老師"
                 class="t-field w-full bg-zinc-950 border border-zinc-700 focus:border-yellow-400 rounded-xl px-3 py-2 text-sm font-bold text-white outline-none" />
             </div>
-            <div class="md:col-span-3">
-              <label class="block text-xs text-zinc-400 mb-1">班別／組別（選填）</label>
-              <input type="text" data-idx="${idx}" data-field="group" value="${escapeHtml(t.group || '')}" placeholder="例如：常識科 / 語言治療"
-                class="t-field w-full bg-zinc-950 border border-zinc-700 focus:border-yellow-400 rounded-xl px-3 py-2 text-sm text-white outline-none" />
-            </div>
-            <div class="md:col-span-6">
+            <div class="md:col-span-8">
               <label class="block text-xs text-zinc-400 mb-1">該老師專屬 Web App URL（步驟一部署網址）</label>
               <input type="url" data-idx="${idx}" data-field="webAppUrl" value="${escapeHtml(t.webAppUrl || '')}" placeholder="https://script.google.com/macros/s/....../exec"
                 class="t-field w-full bg-zinc-950 border border-zinc-700 focus:border-yellow-400 rounded-xl px-3 py-2 text-xs font-mono text-white outline-none" />
@@ -1772,7 +1767,7 @@ function jsonResponse(obj) {
       }
 
       els.selectContentTeacher.innerHTML = validTeachers.map(t =>
-        `<option value="${escapeHtml(t.teacherId)}" ${t.teacherId === admin.editingTeacherId ? 'selected' : ''}>${escapeHtml(t.name)}${t.group ? `（${escapeHtml(t.group)}）` : ''}</option>`
+        `<option value="${escapeHtml(t.teacherId)}" ${t.teacherId === admin.editingTeacherId ? 'selected' : ''}>${escapeHtml(t.name)}</option>`
       ).join('');
 
       if (els.contentEditorBody.classList.contains('hidden')) {
@@ -2814,7 +2809,7 @@ function jsonResponse(obj) {
           <div class="flex items-start justify-between gap-2">
             <div>
               <h3 class="text-lg font-extrabold text-white">${escapeHtml(t.name)}</h3>
-              <p class="text-xs text-zinc-400 mt-0.5">${escapeHtml(t.group || '一般班別／組別')}</p>
+              <p class="text-xs text-zinc-400 mt-0.5">專屬雲端錄音與批改試算表</p>
             </div>
             <span class="text-2xl">👩‍🏫</span>
           </div>
