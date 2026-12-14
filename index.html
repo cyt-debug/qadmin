@@ -231,7 +231,7 @@
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 class="text-lg font-extrabold text-yellow-400">👩‍🏫 步驟二：登記老師姓名與專屬 Google Drive 網址</h2>
-            <p class="text-xs text-zinc-400 mt-0.5">完成登記並同步後，即可切換至「2. 題組與老師錄音」建立題目；學生在 iPad 作答時錄音會自動存入該老師的 Google Drive（移除老師需驗證 PIN 碼）。</p>
+            <p class="text-xs text-zinc-400 mt-0.5">完成登記並同步後，即可切換至「2. 題組與老師錄音」建立題目；學生在 iPad 作答時錄音會自動存入該老師的 Google Drive（首次輸入網址免 PIN，儲存同步後若要修改專屬網址或移除老師皆需驗證管理員 PIN 碼）。</p>
           </div>
           <div class="flex flex-wrap gap-2">
             <button id="btnAddTeacher" type="button" class="bg-zinc-800 hover:bg-zinc-700 border border-yellow-400 text-yellow-400 font-bold px-4 py-2.5 rounded-xl text-sm">
@@ -595,6 +595,8 @@
       hubInputUnlocked: false,
       teachers: [],
       teachersDirty: false,
+      savedTeacherUrlIds: new Set(),
+      unlockedTeacherUrlIds: new Set(),
 
       editingTeacherId: '',
       teacherSheetUrls: new Map(), // teacherId -> sheetUrl
@@ -1530,6 +1532,54 @@ function jsonResponse(obj) {
       if (!admin.hubInputUnlocked) requestUnlockHubUrl();
     });
 
+    /** 依已儲存於雲端的老師清單同步網址鎖定狀態（凡已有專屬網址者皆自動鎖定） */
+    function syncLockedTeacherUrlStates() {
+      admin.savedTeacherUrlIds.clear();
+      admin.unlockedTeacherUrlIds.clear();
+      admin.teachers.forEach(t => {
+        if (t && t.teacherId && String(t.webAppUrl || '').trim()) {
+          admin.savedTeacherUrlIds.add(t.teacherId);
+        }
+      });
+    }
+
+    /** 檢查指定老師的專屬 Web App URL 目前是否處於鎖定狀態 */
+    function isTeacherUrlLocked(t) {
+      return Boolean(
+        t && t.teacherId &&
+        admin.savedTeacherUrlIds.has(t.teacherId) &&
+        !admin.unlockedTeacherUrlIds.has(t.teacherId)
+      );
+    }
+
+    /** 驗證管理員 PIN 碼以解鎖或重新鎖定老師的專屬 Web App URL */
+    function requestToggleTeacherUrlLock(i) {
+      const t = admin.teachers[i];
+      if (!t || !t.teacherId || !admin.savedTeacherUrlIds.has(t.teacherId)) return;
+
+      if (!isTeacherUrlLocked(t)) {
+        admin.unlockedTeacherUrlIds.delete(t.teacherId);
+        renderTeacherAdminList();
+        showToast(`🔒 已重新鎖定「${t.name || '此老師'}」的專屬網址欄位。`);
+        return;
+      }
+
+      requireAdminPin(
+        '解鎖修改老師專屬網址',
+        `修改「${t.name || '未命名老師'}」已儲存的專屬 Web App URL 會影響其題庫與錄音歸檔，請輸入管理員 PIN 碼以解鎖編輯。`,
+        () => {
+          admin.unlockedTeacherUrlIds.add(t.teacherId);
+          renderTeacherAdminList();
+          const urlInput = els.teacherAdminList.querySelector(`input[data-idx="${i}"][data-field="webAppUrl"]`);
+          if (urlInput) {
+            urlInput.focus();
+            urlInput.select();
+          }
+          showToast(`🔓 已解鎖「${t.name || '此老師'}」的網址，修改完成後請按「☁️ 儲存並同步至學校總控台」。`);
+        }
+      );
+    }
+
     async function connectMasterHub(silent = false) {
       const url = els.inputMasterHubUrl.value.trim();
       if (!url) {
@@ -1549,6 +1599,7 @@ function jsonResponse(obj) {
         const res = await postJsonGas(url, { action: 'listTeachers' });
         admin.teachers = Array.isArray(res.teachers) ? res.teachers : [];
         admin.masterSheetUrl = res.sheetUrl || '';
+        syncLockedTeacherUrlStates();
         setTeachersDirty(false);
         setHubInputLocked(true);
 
@@ -1586,19 +1637,40 @@ function jsonResponse(obj) {
       }
 
       admin.teachers.forEach((t, idx) => {
+        const isUrlSaved = Boolean(t.teacherId && admin.savedTeacherUrlIds.has(t.teacherId));
+        const isUrlLocked = isTeacherUrlLocked(t);
         const card = document.createElement('div');
         card.className = 'bg-black/60 border border-zinc-800 rounded-2xl p-4 space-y-3';
         card.innerHTML = `
-          <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+          <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-start">
             <div class="md:col-span-4">
               <label class="block text-xs text-zinc-400 mb-1">老師姓名</label>
               <input type="text" data-idx="${idx}" data-field="name" value="${escapeHtml(t.name)}" placeholder="例如：陳老師"
                 class="t-field w-full bg-zinc-950 border border-zinc-700 focus:border-yellow-400 rounded-xl px-3 py-2 text-sm font-bold text-white outline-none" />
             </div>
             <div class="md:col-span-8">
-              <label class="block text-xs text-zinc-400 mb-1">該老師專屬 Web App URL（步驟一部署網址）</label>
-              <input type="url" data-idx="${idx}" data-field="webAppUrl" value="${escapeHtml(t.webAppUrl || '')}" placeholder="https://script.google.com/macros/s/....../exec"
-                class="t-field w-full bg-zinc-950 border border-zinc-700 focus:border-yellow-400 rounded-xl px-3 py-2 text-xs font-mono text-white outline-none" />
+              <div class="flex flex-wrap items-center justify-between gap-1 mb-1">
+                <label class="block text-xs text-zinc-400">該老師專屬 Web App URL（步驟一部署網址）</label>
+                ${isUrlLocked
+                  ? '<span class="text-[11px] font-bold text-amber-300">🔒 已儲存鎖定（修改需 PIN 碼）</span>'
+                  : (isUrlSaved
+                    ? '<span class="text-[11px] font-bold text-emerald-300">🔓 已解鎖編輯（儲存後將重新鎖定）</span>'
+                    : '<span class="text-[11px] font-bold text-sky-300">🆕 首次輸入免 PIN（儲存後將自動鎖定）</span>'
+                  )
+                }
+              </div>
+              <div class="flex flex-col sm:flex-row gap-2">
+                <input type="url" data-idx="${idx}" data-field="webAppUrl" value="${escapeHtml(t.webAppUrl || '')}"
+                  ${isUrlLocked ? 'readonly' : ''}
+                  placeholder="${isUrlLocked ? '點擊右側「🔓 修改網址 (PIN)」解鎖編輯' : 'https://script.google.com/macros/s/....../exec'}"
+                  class="t-field ${isUrlLocked ? 't-url-locked cursor-pointer bg-zinc-950 border-zinc-700 text-zinc-400' : (isUrlSaved ? 'bg-black border-yellow-400 text-white' : 'bg-zinc-950 border-zinc-700 focus:border-yellow-400 text-white')} flex-1 border rounded-xl px-3 py-2 text-xs font-mono outline-none" />
+                ${isUrlSaved ? `
+                  <button type="button" data-idx="${idx}"
+                    class="t-unlock-url shrink-0 font-extrabold text-xs px-3 py-2 rounded-xl transition active:scale-95 ${isUrlLocked ? 'bg-zinc-800 hover:bg-zinc-700 border border-amber-400/70 text-amber-300' : 'bg-emerald-950 hover:bg-emerald-900 border border-emerald-600 text-emerald-300'}">
+                    ${isUrlLocked ? '🔓 修改網址 (PIN)' : '🔒 鎖定網址'}
+                  </button>
+                ` : ''}
+              </div>
             </div>
           </div>
           <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-zinc-800/80">
@@ -1625,9 +1697,22 @@ function jsonResponse(obj) {
           const i = Number(e.target.dataset.idx);
           const field = e.target.dataset.field;
           if (admin.teachers[i]) {
+            if (field === 'webAppUrl' && isTeacherUrlLocked(admin.teachers[i])) return;
             admin.teachers[i][field] = e.target.value;
             setTeachersDirty(true);
           }
+        });
+      });
+
+      els.teacherAdminList.querySelectorAll('.t-url-locked').forEach(inp => {
+        inp.addEventListener('click', e => {
+          requestToggleTeacherUrlLock(Number(e.currentTarget.dataset.idx));
+        });
+      });
+
+      els.teacherAdminList.querySelectorAll('.t-unlock-url').forEach(btn => {
+        btn.addEventListener('click', e => {
+          requestToggleTeacherUrlLock(Number(e.currentTarget.dataset.idx));
         });
       });
 
@@ -1682,6 +1767,8 @@ function jsonResponse(obj) {
             '移除老師確認（需管理員 PIN）',
             `確定要從總表移除「${t.name || '未命名老師'}」嗎？請輸入管理員 PIN 碼以移除資料。`,
             () => {
+              admin.savedTeacherUrlIds.delete(t.teacherId);
+              admin.unlockedTeacherUrlIds.delete(t.teacherId);
               admin.teachers.splice(i, 1);
               setTeachersDirty(true);
               renderTeacherAdminList();
@@ -1726,6 +1813,7 @@ function jsonResponse(obj) {
       try {
         const res = await postJsonGas(admin.masterHubUrl, { action: 'saveTeachers', teachers: cleaned });
         admin.teachers = Array.isArray(res.teachers) ? res.teachers : cleaned;
+        syncLockedTeacherUrlStates();
         setTeachersDirty(false);
         els.hubStatusBadge.textContent = `☁️ 總控台已連線（${admin.teachers.length} 位老師）`;
         renderTeacherAdminList();
